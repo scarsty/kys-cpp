@@ -1189,12 +1189,14 @@ void BattleScenePaperRenderer::updatePaperBuildings(const Context& ctx, Point ca
                     addWallEdge(p11, p01, sideTex, nh, wallHeight);
                 if (const float nh = wallHeightAt(ix - 1, iy); nh < wallHeight)
                     addWallEdge(p01, p00, sideTex, nh, wallHeight);
+                const auto endSides = paper_static_sprites_.size();
                 addWallTopCap(p00, p10, p11, p01, capTex, wallHeight);
                 if (BattleSceneRenderMath::isBiomeKitCaveRock(kitCell))
                     for (auto i = firstFace; i < paper_static_sprites_.size(); ++i)
                     {
                         auto& face = paper_static_sprites_[i];
                         face.caveRock = true;
+                        face.color = KysChess::BattleAtmosphere::caveRockLight(face.color, i < endSides ? kitCell.beaconWarmth : 0.f);
                         // Order cave faces and standing billboards by their ground footprints.
                         face.sortAnchor.z = 0;
                     }
@@ -1239,18 +1241,54 @@ void BattleScenePaperRenderer::updatePaperBuildings(const Context& ctx, Point ca
             if (!kitCell.foregroundPrimary.valid()) continue;
             if (auto* tex = loadKitSprite(kitCell.foregroundPrimary))
             {
-                const auto anchor = ctx.battleMap.pos45To90(ix, iy);
+                auto anchor = ctx.battleMap.pos45To90(ix, iy);
                 PaperSprite sprite;
+                sprite.selfLit = ctx.atmosphere.selfLit(kitCell.foregroundPrimary);
+                // Stand fixtures at the cell center, clear of the adjacent wall box.
+                if (sprite.selfLit) anchor.y += TILE_W;
                 sprite.tex = tex;
                 sprite.spriteScale = KysChess::kBiomeKitSpriteScale;
                 sprite.anchor = anchor;
-                sprite.sortAnchor = anchor + Pointf{ 0, 18, 0 };
+                // Standing lamps next to a gate sort at the middle of the glass, as wall
+                // faces sort at mid-height. Sorting on the floor slices them with the cap.
+                sprite.sortAnchor = anchor + (sprite.selfLit ? Pointf{0, 0, 44} : Pointf{0, 18, 0});
                 sprite.usePerspectiveMesh = true;
                 sprite.animationPhase = ix * 3 + iy * 5;
                 sprite.silhouetteOpacity = ctx.atmosphere.silhouetteOpacity(kitCell.foregroundPrimary);
                 paper_static_sprites_.push_back(sprite);
             }
         }
+    }
+    if (!kitPlan.mountedLights.empty())
+    {
+        if (auto* beacon = loadKitSprite(KysChess::kMountedBeacon))
+            for (const auto& light : kitPlan.mountedLights)
+            {
+                if (!BattleSceneRenderMath::inBuildingRegion(light.cell, cameraCell, ctx.viewWidthRegion + buildingMargin,
+                    -ctx.viewSumRegion - buildingMargin, ctx.viewSumRegion + 15 + buildingMargin)) continue;
+                const auto& support = kitPlan.at(light.cell.x, light.cell.y);
+                const auto p = ctx.battleMap.pos45To90(light.cell.x, light.cell.y) + KysChess::BattleAtmosphere::beaconAnchor(
+                    support, light.spill, KysChess::BattleShadowLayout::Paper25D);
+                PaperSprite lamp;
+                lamp.tex = beacon;
+                lamp.spriteScale = KysChess::kBiomeKitSpriteScale;
+                lamp.anchor = p - Pointf{0, 0, KysChess::kClassicTileCenterOffsetPx};
+                lamp.sortAnchor = p;
+                lamp.usePerspectiveMesh = true;
+                lamp.selfLit = true;
+                // Sort just ahead of the supporting cap/rail and share its sightline fade on rotation.
+                if (BattleSceneRenderMath::isBiomeKitCaveRock(support))
+                {
+                    lamp.caveRock = true;
+                    lamp.sortAnchor.z = 0;
+                    lamp.world = BattleSceneRenderMath::paperCaveCellCorners(light.cell.x, light.cell.y, COORD_COUNT, TILE_W);
+                    for (auto& corner : lamp.world) corner.z = p.z;
+                }
+                else if (support.paperRail.valid()) lamp.sortAnchor.z *= .5f;
+                else if (p.z == 0) lamp.sortAnchor.z = support.paperWallHeight * .5f;
+                lamp.sortAnchor.z += .5f;
+                paper_static_sprites_.push_back(lamp);
+            }
     }
     if (anyWallLoading)
     {
@@ -1390,22 +1428,11 @@ void BattleScenePaperRenderer::draw(const Context& ctx, std::pmr::memory_resourc
             15.0f * altScale, 0.22f * altAlpha, false);
     }
     ctx.atmosphere.updateCastShadows(
-        &ctx.battleMap.biomeKitPlan(), cameraCell, ctx.viewWidthRegion + 8, ctx.viewSumRegion + 8,
+        ctx.battleMap.biomeKitPlan(), cameraCell, ctx.viewWidthRegion + 8, ctx.viewSumRegion + 8,
         {}, 0, KysChess::BattleShadowLayout::Paper25D);
     ctx.atmosphere.drawPaperGroundLighting(
-        engine, &ctx.battleMap.biomeKitPlan(), camera, sceneW, sceneH, atmosphereTimeSec, paper_shadow_casters_);
-
-    // Reuse the terrain projection and its horizon fade, but never bake moving clouds into the cache.
-    const auto& grid = paper_ground_grid_;
-    if (ctx.atmosphere.hasCloudShadows() && !grid.indices.empty())
-    {
-        auto& vertices = paper_mesh_batch_.vertices;
-        vertices.clear();
-        for (const auto& p : grid.receivers)
-            vertices.push_back({p.screen, ctx.atmosphere.cloudLight(p.world, p.opacity), {}});
-        engine->renderColoredMesh(vertices, grid.indices, BLENDMODE_MOD);
-        vertices.clear();
-    }
+        engine, camera, sceneW, sceneH, atmosphereTimeSec,
+        paper_ground_grid_.receivers, paper_ground_grid_.indices, paper_shadow_casters_);
 
     for (const auto& area : ctx.areaEffects.areas)
     {
@@ -1551,6 +1578,7 @@ void BattleScenePaperRenderer::draw(const Context& ctx, std::pmr::memory_resourc
                     caveWallCoverage(sprite.world, cameraPosition, actor.spriteHead));
                 sprite.color.a = std::min(sprite.color.a, static_cast<uint8_t>(255 - 168 * cover));
             }
+            if (!sprite.hasQuad) sprite.alpha = sprite.color.a;
         }
     }
     paper_sprite_order_.resize(sprites.size());
@@ -1631,7 +1659,7 @@ void BattleScenePaperRenderer::draw(const Context& ctx, std::pmr::memory_resourc
         const float left = -static_cast<float>(sprite.tex->dx);
         const float right = scaledW - static_cast<float>(sprite.tex->dx);
         float top = static_cast<float>(sprite.tex->dy);
-        const bool prop = sprite.silhouetteOpacity > 0;
+        const bool prop = sprite.silhouetteOpacity > 0 || (sprite.selfLit && sprite.animationPhase.has_value());
         if (prop || (sprite.isRoleSprite && sprite.rot == 0 && !sprite.faceCamera))
         {
             const auto bounds = BattleSceneRenderMath::paperSilhouetteBounds(sprite.tex->sourceRect(frameIdx),
@@ -1762,7 +1790,7 @@ void BattleScenePaperRenderer::draw(const Context& ctx, std::pmr::memory_resourc
         auto& sprite = sprites[index];
         if (fogActive && !sprite.isRoleSprite && sprite.unitId < 0 && !sprite.faceCamera)
             sprite.color = fog.spriteLight(sprite.sortAnchor, sprite.color);
-        if (!sprite.faceCamera && !sprite.white)
+        if (!sprite.faceCamera && !sprite.white && !sprite.selfLit && !sprite.caveRock)
             sprite.color = ctx.atmosphere.spriteLight(sprite.hasQuad ? sprite.sortAnchor : sprite.anchor,
                 sprite.color, sprite.isRoleSprite);
         renderPaperTexture(sprite, index);
@@ -1770,7 +1798,7 @@ void BattleScenePaperRenderer::draw(const Context& ctx, std::pmr::memory_resourc
     flushPaperMeshBatch();
 
     ctx.atmosphere.drawSceneOverlay(
-        engine, sceneW, sceneH, ctx.cameraPos.x, ctx.cameraPos.y * 0.5f, atmosphereTimeSec, std::nullopt, &camera);
+        engine, sceneW, sceneH, ctx.cameraPos.x, ctx.cameraPos.y * 0.5f, atmosphereTimeSec);
 
     for (const auto& entry : roleBarAnchors)
     {

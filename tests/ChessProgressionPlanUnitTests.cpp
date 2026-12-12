@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <array>
+#include <set>
 
 using namespace KysChess;
 
@@ -162,12 +163,37 @@ TEST_CASE("32-fight hard roadmap uses SanctumGauntlet for final act", "[chess][p
     REQUIRE(roadmap.currentAct()->theme == ChessStageThemeId::SanctumGauntlet);
 }
 
+TEST_CASE("The garden and observatory replace repeated acts without changing the finales", "[chess][progression][plan]")
+{
+    for (const int fights : {24, 28, 32})
+    {
+        const auto content = syntheticProgressionContent(fights);
+        const auto roadmap = buildChessProgressionRoadmap({}, content);
+        CHECK(roadmap.acts[2].theme == ChessStageThemeId::PeachValley);
+        CHECK(roadmap.acts[4].theme == ChessStageThemeId::StarTerrace);
+        CHECK(roadmap.acts.back().theme == (fights == 32 ? ChessStageThemeId::SanctumGauntlet : ChessStageThemeId::PalaceFinale));
+        std::set<int> hubs;
+        for (const auto& act : roadmap.acts)
+        {
+            const auto& info = chessStageThemeInfo(act.theme);
+            REQUIRE(hubs.insert(info.hubSubMapId).second);
+            const auto* layout = findChessHubScene(info.hubSubMapId);
+            REQUIRE(layout);
+            CHECK(layout->name == info.venueName);
+            CHECK(layout->theme == act.theme);
+            for (int id : act.nodeIds) CHECK(chessStageThemeForFight(id, content.balance()) == act.theme);
+        }
+    }
+}
+
 TEST_CASE("battlefield biome theme overrides preserve occupancy while reskinning ground and trees", "[chess][biome][theme]")
 {
     const auto field = syntheticOutdoorBattlefield();
     const auto basePlan = resolveBattlefieldBiomeKit(field, BiomeThemeOverride::None).value();
 
-    constexpr std::array<BiomeThemeOverride, 6> themes{
+    constexpr std::array<BiomeThemeOverride, 8> themes{
+        BiomeThemeOverride::PeachValley,
+        BiomeThemeOverride::StarTerrace,
         BiomeThemeOverride::SpringBamboo,
         BiomeThemeOverride::JiangnanRiverside,
         BiomeThemeOverride::SongshanAutumn,
@@ -194,6 +220,15 @@ TEST_CASE("battlefield biome theme overrides preserve occupancy while reskinning
     const auto autumnPlan = resolveBattlefieldBiomeKit(field, BiomeThemeOverride::SongshanAutumn).value();
     const auto autumnTree = autumnPlan.at(15, 15).foregroundPrimary;
     REQUIRE((autumnTree.pack == BiomeKitPack::MountainSect || autumnTree.pack == BiomeKitPack::SharedNature));
+    for (auto theme : {BiomeThemeOverride::PeachValley, BiomeThemeOverride::StarTerrace})
+    {
+        const auto plan = resolveBattlefieldBiomeKit(field, theme).value();
+        CHECK(std::ranges::contains(plan.requiredPacks, BiomeKitPack::ChessHubs));
+        CHECK(plan.at(15, 15).foregroundPrimary.pack == BiomeKitPack::ChessHubs);
+        CHECK(plan.at(12, 12).ground == basePlan.at(12, 12).ground);
+        CHECK(plan.at(25, 25).foregroundPrimary == basePlan.at(25, 25).foregroundPrimary);
+        CHECK_FALSE(isLuminousKitProp(plan.at(20, 20).foregroundPrimary));
+    }
 }
 
 TEST_CASE("custom thematic hub subscenes build valid plans and apply dynamic overlays", "[chess][subscene][catalog]")
@@ -201,7 +236,7 @@ TEST_CASE("custom thematic hub subscenes build valid plans and apply dynamic ove
     REQUIRE(isBiomeKitTextureGroup("kit-chess-hubs"));
     REQUIRE(biomeKitTextureGroup(BiomeKitPack::ChessHubs) == "kit-chess-hubs");
 
-    for (const int hubId : { 1001, 1002, 1003, 1004, 1005 })
+    for (const int hubId : { 1001, 1002, 1003, 1004, 1005, 1006, 1007 })
     {
         REQUIRE(isChessHubSubMap(hubId));
         REQUIRE(isCustomChessHubSubMap(hubId));
@@ -218,6 +253,16 @@ TEST_CASE("custom thematic hub subscenes build valid plans and apply dynamic ove
         REQUIRE(layout->spawnPos.y <= layout->walkableMax.y);
         REQUIRE(plan.at(layout->spawnPos.x, layout->spawnPos.y).ground.valid());
         REQUIRE_FALSE(plan.at(layout->spawnPos.x, layout->spawnPos.y).occupied);
+        for (const auto pt : {layout->rewardAnchor, layout->milestoneLeftAnchor, layout->milestoneRightAnchor})
+            CHECK_FALSE(plan.at(pt.x, pt.y).occupied);
+        if (layout->theme == ChessStageThemeId::StarTerrace)
+        {
+            for (int y : {26, 27})
+                for (int x : {27, 28}) CHECK(plan.at(x, y).occupied);
+            for (int y = 0; y < 8; ++y)
+                for (int x = 0; x < 8; ++x)
+                    CHECK(plan.at(28+x, 28+y).ground.spriteId == ChessHubKitSprite::kStarChart + 8*y + x);
+        }
         // Su Xinghe sits at hostPos with the uncut Go table anchored at (hostPos.x - 1, hostPos.y + 1)
         // and guest stools at (hostPos.x, hostPos.y + 1) and (hostPos.x - 1, hostPos.y), matching SubMap 53.
         REQUIRE(plan.at(layout->hostPos.x, layout->hostPos.y).foregroundPrimary
@@ -229,7 +274,9 @@ TEST_CASE("custom thematic hub subscenes build valid plans and apply dynamic ove
         REQUIRE(plan.at(layout->hostPos.x - 1, layout->hostPos.y).foregroundPrimary
             == BiomeKitSpriteRef{ BiomeKitPack::MountainSect, SectKitSprite::kStoneStool });
 
-        // Reward & milestone overlays use bespoke ChessHubs outdoor props, never indoor bookshelves.
+        CHECK(std::ranges::contains(plan.requiredPacks, BiomeKitPack::PalaceEstate));
+        CHECK(std::ranges::contains(plan.requiredPacks, BiomeKitPack::ChessHubs));
+        // Milestone markers are independent of the reward station.
         ChessProgressionNode milestoneNode;
         milestoneNode.isMilestone = true;
         milestoneNode.rewards.push_back({ .kind = ChessProgressionRewardKind::Neigong });
@@ -238,5 +285,65 @@ TEST_CASE("custom thematic hub subscenes build valid plans and apply dynamic ove
             == BiomeKitSpriteRef{ BiomeKitPack::ChessHubs, ChessHubKitSprite::kNeigongStele });
         REQUIRE(plan.at(layout->milestoneLeftAnchor.x, layout->milestoneLeftAnchor.y).foregroundPrimary
             == BiomeKitSpriteRef{ BiomeKitPack::ChessHubs, ChessHubKitSprite::kMilestoneDrumStand });
+    }
+}
+
+TEST_CASE("Every hub leaves a clear guest position opposite Su Xinghe", "[chess][subscene][catalog]")
+{
+    for (const int id : {53, 1001, 1002, 1003, 1004, 1005, 1006, 1007})
+    {
+        const auto& hub = *findChessHubScene(id);
+        const auto guest = hub.goGuestPos();
+        const auto table = hub.goTablePos();
+        CHECK(hub.isGoTarget(hub.hostPos));
+        CHECK(hub.isGoTarget(table));
+        CHECK_FALSE(hub.isGoTarget(guest));
+        // Two grid steps give the player a clear sightline across the 80px-wide table.
+        CHECK(guest.x == table.x);
+        CHECK(guest.y == table.y + 2);
+        CHECK(guest.x - guest.y >= hub.milestoneLeftAnchor.x - hub.milestoneLeftAnchor.y + 2);
+        if (id == 53)
+        {
+            CHECK(guest.x == 15);
+            CHECK(guest.y == 31);
+            continue;
+        }
+        auto plan = buildCustomChessHubPlan(id);
+        ChessProgressionNode node;
+        node.isMilestone = true;
+        applyChessHubOverlays(plan, id, &node, false);
+        CHECK(plan.at(guest.x, guest.y).ground.valid());
+        CHECK_FALSE(plan.at(guest.x, guest.y).occupied);
+        CHECK(guest.x == hub.spawnPos.x);
+        CHECK(guest.y == hub.spawnPos.y);
+    }
+}
+
+TEST_CASE("Equipment rewards use a chest clear of the Go table in every hub", "[chess][subscene][catalog]")
+{
+    using enum ChessProgressionRewardKind;
+    for (const int id : {53, 1001, 1002, 1003, 1004, 1005, 1006, 1007})
+    {
+        const auto& layout = *findChessHubScene(id);
+        const auto p = layout.rewardAnchor;
+        const auto h = layout.hostPos;
+        CHECK(p.x - p.y >= h.x - h.y + 3);
+        BiomeKitScenePlan base;
+        if (isCustomChessHubSubMap(id)) base = buildCustomChessHubPlan(id);
+        else base.cells.resize(base.kCellCount);
+        for (const auto kind : {Equipment, TalentEquipment, DivineWeaponShop})
+        {
+            auto plan = base;
+            ChessProgressionNode node;
+            node.rewards.push_back({.kind = kind});
+            if (kind == DivineWeaponShop) node.rewards.push_back({.kind = Equipment});
+            applyChessHubOverlays(plan, id, &node, false);
+            const auto expected = kind == DivineWeaponShop
+                ? BiomeKitSpriteRef{BiomeKitPack::ChessHubs, ChessHubKitSprite::kDivineStall}
+                : BiomeKitSpriteRef{BiomeKitPack::PalaceEstate, PalaceKitSprite::kChest};
+            CHECK(plan.at(p.x, p.y).foregroundPrimary == expected);
+            CHECK(plan.at(p.x, p.y).occupied);
+            CHECK(std::ranges::contains(plan.requiredPacks, expected.pack));
+        }
     }
 }

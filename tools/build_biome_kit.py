@@ -9,6 +9,7 @@ matching the sprite ID contract in `src/BiomeKit.h`:
   - work/game-dev/resource/kit-snow-mountain.zip
   - work/game-dev/resource/kit-mountain-cave.zip
   - work/game-dev/resource/kit-riverside.zip
+  - work/game-dev/resource/kit-chess-hubs.zip
 
 Usage:
   python tools/build_biome_kit.py
@@ -1294,7 +1295,7 @@ def build_bamboo_wall_tile(
 
 
 def crop_scale_shadow(
-    cell_rgba: np.ndarray, target_h: int, ay_frac: float, srx: int, sry: int, scale: int
+    cell_rgba: np.ndarray, target_h: int, ay_frac: float, srx: int, sry: int, scale: int, ax_frac: float = .5
 ) -> tuple[Image.Image, tuple[int, int]]:
     ys, xs = np.where(cell_rgba[:, :, 3] > 20)
     crop = cell_rgba[ys.min() : ys.max() + 1, xs.min() : xs.max() + 1]
@@ -1306,7 +1307,7 @@ def crop_scale_shadow(
     cw_out = target_w + pad * 2
     ch_out = target_h + pad * 2
     base_im = Image.new("RGBA", (cw_out, ch_out), (0, 0, 0, 0))
-    ax = cw_out // 2
+    ax = pad + int(target_w * ax_frac)
     ay = pad + int(round(target_h * ay_frac))
     sh = Image.new("RGBA", (cw_out, ch_out), (0, 0, 0, 0))
     draw = ImageDraw.Draw(sh)
@@ -2359,8 +2360,9 @@ def build_mountain_sect_pack(spec: dict, scale: int, quality: int) -> None:
     hs, ws = raw_su.shape[:2]
     hs2, ws2 = hs // 2, ws // 2
     go_tbl = crop_scale_shadow(su_std[0:hs2, 0:ws2], int(round(74 * scale)), 0.70, int(36 * scale), int(18 * scale), scale)
-    # Place the Go table cleanly on (hx-1, hy+1) shifted slightly toward the center between stools without crowding (hx+1, hy).
-    sprites[378] = (go_tbl[0], (go_tbl[1][0] - 20 * scale, go_tbl[1][1] + 6 * scale))
+    # The table tile is 72 logical pixels left of Su Xinghe. Put its rim under
+    # his fingertips, clear of the robe over his knees and the front stool.
+    sprites[378] = (go_tbl[0], (go_tbl[1][0] - 4 * scale, go_tbl[1][1] + 8 * scale))
     sprites[379] = crop_scale_shadow(su_std[0:hs2, ws2:ws], int(round(36 * scale)), 0.80, int(14 * scale), int(7 * scale), scale)
 
     # Boost Su Xinghe's value contrast, saturation, and silhouette crispness so he reads cleanly against
@@ -2834,6 +2836,47 @@ def build_chess_hubs_pack(spec: dict, scale: int, quality: int) -> None:
         rgba = despill_warm_edges(chroma_key_magenta(quad, lo=10.0, hi=68.0, foliage_mode="none"))
         sprites[sid] = crop_scale_shadow(rgba, int(round(h_log * scale)), anchor_y, int(srx * scale), int(sry * scale), scale)
 
+    # Transparent masters, in reading order. The pale peach leans well to the right of its roots.
+    for first, sheet, specs in (
+        (8, "peach_valley", ((196, .93, 30), (171, .94, 19), (139, .89, 38), (66, .91, 15))),
+        (12, "star_terrace", ((145, .86, 45), (114, .93, 18), (193, .95, 28), (73, .91, 17))),
+    ):
+        pixels = np.asarray(Image.open(src[sheet]).convert("RGBA"))
+        for i, (height, anchor, radius) in enumerate(specs):
+            row, col = divmod(i, 2)
+            half_h, half_w = pixels.shape[0] // 2, pixels.shape[1] // 2
+            cell = pixels[row*half_h:(row+1)*half_h, col*half_w:(col+1)*half_w].copy()
+            # The pale studio haze between branches can be almost opaque. Key on both
+            # chroma and opacity so the cream stamens and fine branches survive.
+            alpha = cell[:, :, 3].astype(np.float32)
+            coverage = np.clip((alpha - 42) / 213, 0, 1)
+            if first + i in (8, 9):
+                rgb = cell[:, :, :3].astype(np.float32)
+                chroma = rgb.max(axis=2) - rgb.min(axis=2)
+                detail = np.maximum((chroma - 28) / 30, (185 - rgb[:, :, 1]) / 46)
+                keep = np.maximum(detail, (alpha - 232) / 15)
+                coverage *= np.clip(keep, 0, 1)
+            cell[:, :, 3] = np.round(coverage * 255).astype(np.uint8)
+            sprites[first + i] = crop_scale_shadow(cell, height * scale, anchor, radius * scale,
+                                                   radius * scale // 2, scale, .22 if first + i == 9 else .5)
+            if first + i == 15:
+                sprites[136] = crop_scale_shadow(cell, 42 * scale, .92, 9 * scale, 4 * scale, scale)
+
+    # Put the luminous core in the lantern glass or crystal, never at the foot of the
+    # pedestal. A low-alpha fringe travels with the sprite and obeys its depth ordering.
+    for sid, rise, radius in ((11, 34, 28), (12, 83, 44), (13, 91, 40), (15, 34, 42), (136, 20, 36)):
+        im, (ax, ay) = sprites[sid]
+        pad = radius * scale
+        plate = Image.new('RGBA', (im.width + 2 * pad, im.height + 2 * pad))
+        plate.alpha_composite(im, (pad, pad))
+        yy, xx = np.mgrid[-pad:pad, -pad:pad].astype(np.float32) / pad
+        falloff = np.maximum(0, 1 - np.hypot(xx, yy))
+        rgb = (82, 237, 255) if sid in (12, 13) else (255, 183, 69)
+        glow = Image.new('RGBA', (2 * pad, 2 * pad), rgb)
+        glow.putalpha(Image.fromarray((falloff**2 * 152).astype(np.uint8)))
+        plate.alpha_composite(glow, (ax, ay - rise * scale))
+        sprites[sid] = plate, (ax + pad, ay + pad)
+
     # Organic meandering riverbank transition strip (3 rows y=23..25 x 8 columns) seamlessly
     # joining kit-riverside water (y<=22) with kit-shared-nature grass (y>=26) via damp bank earth.
     tile_w = LOGICAL_TILE_W * scale
@@ -2843,6 +2886,10 @@ def build_chess_hubs_pack(spec: dict, scale: int, quality: int) -> None:
     dirt = make_seamless_ground_tiles(
         src["bank_earth"], tile_w, tile_h, brightness=0.96, contrast=1.06,
     )
+    for first, name in ((40, "peach_paving"), (56, "star_paving")):
+        for (x, y), sprite in make_seamless_ground_tiles(src[name], tile_w, tile_h).items():
+            sprites[first + x + 4*y] = sprite
+
     py, px = np.mgrid[0:tile_h * 2, 0:tile_w * 2].astype(np.float32)
     dx = (px + 0.5 - tile_w) / tile_w
     dy = (py + 0.5 - tile_h) / tile_h
@@ -2897,6 +2944,16 @@ def build_chess_hubs_pack(spec: dict, scale: int, quality: int) -> None:
             tile = Image.fromarray(np.clip(np.round(rgb), 0, 255).astype(np.uint8), "RGB")
             tile.putalpha(river[phase][0].getchannel("A"))
             sprites[16 + row * 8 + col] = (tile, (tile_w, tile_h))
+
+    # One inlaid 8x8 star chart, registered to the same stone and mortar phases as its surround.
+    inlay = np.asarray(Image.open(src["star_inlay"]).convert("RGBA"), dtype=np.float32)
+    for y in range(8):
+        for x in range(8):
+            slab, pivot = sprites[56 + x % 4 + (y % 4) * 4]
+            ink = sample_bilinear_wrap(inlay, (x + fx + .5) / 8, (y + fy + .5) / 8)
+            plate = np.asarray(slab, dtype=np.float32).copy()
+            plate[:, :, :3] += (ink[:, :, :3] - plate[:, :, :3]) * (ink[:, :, 3:] * (.60 / 255))
+            sprites[72 + x + y * 8] = Image.fromarray(plate.round().astype(np.uint8)), pivot
 
     write_kit_zip((ROOT / spec["output_zip"]).resolve(), sprites, scale, quality)
 

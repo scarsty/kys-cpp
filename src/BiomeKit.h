@@ -15,6 +15,7 @@ namespace KysChess
 {
 
 inline constexpr float kBiomeKitSpriteScale = 0.5f;
+inline constexpr float kClassicTileCenterOffsetPx = 16.0f; // classic_center_offset_y in the kit packer
 inline constexpr std::string_view kBiomeKitSchemaFilename = "kit_schema.txt";
 inline constexpr std::string_view kBiomeKitExpectedSchemaTag = "biome-kit-v5";
 inline constexpr int kFullMapEarthCanvasWidth = 64 * 36 * 2;
@@ -45,6 +46,8 @@ enum class BiomeThemeOverride : std::uint8_t
     SnowPeak,
     PalaceFinale,
     SanctumGauntlet,
+    PeachValley,
+    StarTerrace,
 };
 
 const std::string& biomeKitTextureGroup(BiomeKitPack pack);
@@ -192,7 +195,7 @@ inline constexpr int kCottageStoveFront = 374;           // 2x1 earthen brick za
 inline constexpr int kCottageWaterVat = 375;             // Glazed water vat with split-plank lid (1247)
 inline constexpr int kCottageCabinetClosed = 376;        // Slatted dark-wood cabinet / closed chest (1233, 1246)
 inline constexpr int kCottageCabinetOpen = 377;          // Slatted dark-wood cabinet open / flipped (1234)
-inline constexpr int kStoneGoTable = 378;                // Uncut carved granite Go table anchored on (15,29) spanning (16,28)
+inline constexpr int kStoneGoTable = 378;                // Carved granite Go table on (15,29) beside Su Xinghe
 inline constexpr int kStoneStool = 379;                  // Carved granite garden drum stool (1742..1744)
 inline constexpr int kSuXinghe = 380;                    // 2x HiDPI Su Xinghe seated playing Go (event 3170)
 inline constexpr int kCeladonBambooVase = 381;           // Celadon vase with bamboo sprig (deco 2441)
@@ -263,9 +266,21 @@ inline constexpr int kRiversideBoat = 4;      // Jiangnan arched-canopy ferry bo
 inline constexpr int kSectGongStand = 5;      // Vermilion martial tournament bronze gong stand
 inline constexpr int kSnowCampfire = 6;       // Alpine stone-ringed outpost campfire & kettle
 inline constexpr int kSanctumAltar = 7;       // Ancient obsidian sanctum ritual fire brazier-altar
+inline constexpr int kPeachTree = 8;
+inline constexpr int kPalePeachTree = 9;
+inline constexpr int kMoonGate = 10;
+inline constexpr int kGardenLamp = 11;
+inline constexpr int kArmillary = 12;
+inline constexpr int kStarPillar = 13;
+inline constexpr int kMoonPine = 14;
+inline constexpr int kStarLamp = 15;
 inline constexpr int kRiverbankBlendBase = 16; // 16..39 (3 rows y=23..25 x 8 cols seamless meandering bank)
 inline constexpr int kRiverbankBlendRows = 3;
 inline constexpr int kRiverbankBlendCols = 8;
+inline constexpr int kPeachPaving = 40;     // 4x4 periodic garden stone
+inline constexpr int kStarPaving = 56;      // 4x4 periodic midnight slate
+inline constexpr int kStarChart = 72;       // One 8x8 inlay registered to the slate
+inline constexpr int kBeacon = 136;         // Small lantern seated on a rail or cliff rim
 }    // namespace ChessHubKitSprite
 
 struct BiomeKitSpriteRef
@@ -276,6 +291,21 @@ struct BiomeKitSpriteRef
     bool valid() const { return pack != BiomeKitPack::None && spriteId >= 0; }
     bool operator==(const BiomeKitSpriteRef&) const = default;
 };
+
+inline constexpr BiomeKitSpriteRef kMountedBeacon{BiomeKitPack::ChessHubs, ChessHubKitSprite::kBeacon};
+
+inline bool isPalaceLamp(BiomeKitSpriteRef ref)
+{
+    return ref.pack == BiomeKitPack::PalaceEstate && (ref.spriteId == PalaceKitSprite::kLantern
+        || ref.spriteId == PalaceKitSprite::kFloorLamp || ref.spriteId == PalaceKitSprite::kBrazier);
+}
+
+inline bool isLuminousKitProp(BiomeKitSpriteRef ref)
+{
+    using namespace ChessHubKitSprite;
+    return ref.pack == BiomeKitPack::ChessHubs && (ref.spriteId == kGardenLamp || ref.spriteId == kStarLamp
+        || ref.spriteId == kArmillary || ref.spriteId == kStarPillar || ref.spriteId == kBeacon);
+}
 
 BiomeKitSpriteRef remapPeriodicBiomeKitGround(BiomeKitSpriteRef ref, int tx, int ty);
 
@@ -292,6 +322,7 @@ struct BiomeKitCellLayers
     BiomeKitSpriteRef paperWallCapProp;
     BiomeKitSpriteRef paperWallEastOverlay;
     float paperWallHeight = 0.0f;
+    float beaconWarmth{};
     BiomeKitSpriteRef decoration;
     bool occupied = false;
 };
@@ -310,8 +341,18 @@ struct BiomeKitScenePlan
     };
     std::vector<GroundAnimation> groundAnimations;
 
+    // These sit on existing structures, never in a walkable cell. Both cameras and the
+    // lighting pass share this placement, including the direction into the open floor.
+    struct MountedLight
+    {
+        Point cell;
+        Point spill;
+    };
+    std::vector<MountedLight> mountedLights;
+
     const BiomeKitCellLayers& at(int x, int y) const;
     BiomeKitCellLayers& at(int x, int y);
+    BiomeKitSpriteRef extendedGround(int x, int y) const;
 };
 
 // Battlefields rendered via 2x HiDPI modular biome kits instead of classic smap sprites.

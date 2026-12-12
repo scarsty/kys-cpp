@@ -169,13 +169,31 @@ void BattleSceneClassicRenderer::updateClassicBuildings(const Context& ctx, Poin
                     classic_buildings_.push_back({
                         .tex = texture,
                         .p = {float(position.x), float(position.y)},
+                        .color = ref.pack == KysChess::BiomeKitPack::MountainCave
+                            ? KysChess::BattleAtmosphere::caveRockLight({255, 255, 255, 255}, cell.beaconWarmth)
+                            : Color{255, 255, 255, 255},
                         .scale = KysChess::kBiomeKitSpriteScale,
+                        .selfLit = ref.pack == KysChess::BiomeKitPack::MountainCave || ctx.atmosphere.selfLit(ref),
                         .animationPhase = animPhase,
                         .silhouetteOpacity = ctx.atmosphere.silhouetteOpacity(ref),
                     });
                 }
             }
         }
+    if (!kitPlan.mountedLights.empty())
+    {
+        auto* beacon = BattleSceneMapState::resolveBiomeKitTexture(KysChess::kMountedBeacon);
+        if (!beacon) { classic_building_center_.reset(); return; }
+        for (const auto& light : kitPlan.mountedLights)
+        {
+            const auto cell = light.cell;
+            if (!BattleSceneRenderMath::inBuildingRegion(cell, cameraCell, ctx.viewWidthRegion + 2,
+                -ctx.viewSumRegion - 4, ctx.viewSumRegion + 15)) continue;
+            const auto p = ctx.battleMap.pos45To90(cell.x, cell.y) + KysChess::BattleAtmosphere::beaconAnchor(
+                kitPlan.at(cell.x, cell.y), light.spill, KysChess::BattleShadowLayout::ClassicIsometric);
+            classic_buildings_.push_back({.tex = beacon, .p = p, .scale = KysChess::kBiomeKitSpriteScale, .selfLit = true});
+        }
+    }
 }
 
 void BattleSceneClassicRenderer::draw(const Context& ctx, std::pmr::memory_resource* frameMemory)
@@ -299,12 +317,16 @@ void BattleSceneClassicRenderer::draw(const Context& ctx, std::pmr::memory_resou
             {
                 const int ix = cameraCell.x + i + (sum / 2);
                 const int iy = cameraCell.y - i + (sum - sum / 2);
-                if (ctx.battleMap.isOutLine(ix, iy)) continue;
-                const auto& cell = kitPlan.at(ix, iy);
-                if (!cell.ground.valid()) continue;
                 const auto p = ctx.battleMap.pos45To90(ix, iy);
                 const int sx = renderWorldX(p.x);
                 const int sy = renderWorldY(p.y / 2.0);
+                if (ctx.battleMap.isOutLine(ix, iy))
+                {
+                    drawKitGround(kitPlan.extendedGround(ix, iy), sx, sy);
+                    continue;
+                }
+                const auto& cell = kitPlan.at(ix, iy);
+                if (!cell.ground.valid()) continue;
                 drawKitGround(cell.ground, sx, sy);
                 drawKitGround(cell.groundOverlay, sx, sy);
                 drawKitGround(cell.groundSecondaryOverlay, sx, sy);
@@ -389,9 +411,9 @@ void BattleSceneClassicRenderer::draw(const Context& ctx, std::pmr::memory_resou
             static_cast<float>(actor.position.z));
     }
     ctx.atmosphere.updateCastShadows(
-        &kitPlan, cameraCell, ctx.viewWidthRegion, ctx.viewSumRegion);
+        kitPlan, cameraCell, ctx.viewWidthRegion, ctx.viewSumRegion);
     ctx.atmosphere.drawClassicGroundLighting(
-        engine, &kitPlan, baseRect0, rect1, w, h, atmosphereTimeSec, classic_shadow_casters_);
+        engine, baseRect0, rect1, w, h, atmosphereTimeSec, classic_shadow_casters_);
 
     for (const auto& area : ctx.areaEffects.areas)
     {
@@ -604,7 +626,7 @@ void BattleSceneClassicRenderer::draw(const Context& ctx, std::pmr::memory_resou
         double scaley = 1;
         if (fogActive && d.shadow == 0 && d.unitId < 0 && !d.emissive)
             d.color = fog.spriteLight(d.p, d.color);
-        if (!d.emissive && !d.white)
+        if (!d.emissive && !d.white && !d.selfLit)
             d.color = ctx.atmosphere.spriteLight(d.p, d.color, d.unitId >= 0 || d.corpse);
         if (d.rot)
         {

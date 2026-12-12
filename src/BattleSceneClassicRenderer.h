@@ -76,6 +76,7 @@ private:
         std::uint8_t white{};
         bool corpse{};
         bool emissive{};
+        bool selfLit{};
         std::optional<int> animationPhase;
         float silhouetteOpacity{};
     };

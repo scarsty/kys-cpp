@@ -52,7 +52,7 @@ std::vector<int> neigongTiersForMilestone(const ChessGameContent& content, int b
 
 const ChessStageThemeInfo& chessStageThemeInfo(ChessStageThemeId theme)
 {
-    static constexpr std::array<ChessStageThemeInfo, 6> kThemes{{
+    static constexpr std::array<ChessStageThemeInfo, 8> kThemes{{
         {
             .id = ChessStageThemeId::LeiguSpring,
             .title = "擂鼓初試",
@@ -119,6 +119,28 @@ const ChessStageThemeInfo& chessStageThemeInfo(ChessStageThemeId theme)
             .accentG = 152,
             .accentB = 222,
         },
+        {
+            .id = ChessStageThemeId::PeachValley,
+            .title = "桃源尋蹤",
+            .venueName = "落英別院",
+            .summary = "斜陽穿過月洞門，落英深處再會群俠。",
+            .hubSubMapId = 1006,
+            .battleBiomeTheme = BiomeThemeOverride::PeachValley,
+            .accentR = 245,
+            .accentG = 169,
+            .accentB = 159,
+        },
+        {
+            .id = ChessStageThemeId::StarTerrace,
+            .title = "星臺問道",
+            .venueName = "七星臺",
+            .summary = "松間明月照渾儀，群俠踏斗布陣。",
+            .hubSubMapId = 1007,
+            .battleBiomeTheme = BiomeThemeOverride::StarTerrace,
+            .accentR = 117,
+            .accentG = 207,
+            .accentB = 230,
+        },
     }};
     const auto index = static_cast<std::size_t>(theme);
     assert(index < kThemes.size());
@@ -139,15 +161,14 @@ ChessStageThemeId chessStageThemeForAct(int actIndex, int totalActs)
     {
         return ChessStageThemeId::PalaceFinale;
     }
-    if (actIndex == 1 || actIndex == 2)
+    switch (actIndex)
     {
-        return ChessStageThemeId::JiangnanRiverside;
+    case 1: return ChessStageThemeId::JiangnanRiverside;
+    case 2: return ChessStageThemeId::PeachValley;
+    case 3: return ChessStageThemeId::SongshanAutumn;
+    case 4: return ChessStageThemeId::StarTerrace;
+    default: return ChessStageThemeId::SnowPeak;
     }
-    if (actIndex == 3 || actIndex == 4)
-    {
-        return ChessStageThemeId::SongshanAutumn;
-    }
-    return ChessStageThemeId::SnowPeak;
 }
 
 ChessStageThemeId chessStageThemeForFight(int fightIndex, const BalanceConfig& balance)

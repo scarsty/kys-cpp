@@ -117,6 +117,7 @@ private:
         bool faceCamera{};
         bool usePerspectiveMesh{};
         bool isRoleSprite{};
+        bool selfLit{};
         std::uint8_t white{};
         std::optional<int> animationPhase;
         float silhouetteOpacity{};
@@ -146,8 +147,7 @@ private:
         std::vector<Pointf> positions;
         std::vector<FPoint> uv;
         std::vector<float> alpha;
-        struct Receiver { FPoint screen; Pointf world; float opacity; };
-        std::vector<Receiver> receivers;
+        std::vector<BattleAtmosphereRenderer::GroundReceiver> receivers;
         std::vector<int> indices;
     };
 

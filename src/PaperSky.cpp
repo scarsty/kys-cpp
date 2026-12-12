@@ -26,8 +26,9 @@ void drawBand(Engine* engine, int width, float top, float bottom, Color upper, C
     SDL_RenderGeometry(engine->getRenderer(), nullptr, vertices, 4, indices, 6);
 }
 
-// A broken stone ceiling recedes into fog at the cavern horizon.
-void drawCavern(Engine* engine, int width, int height, float horizon, float yaw, float fov)
+// The cave ceiling hangs above the horizon; open-air ridges fade down into the mist.
+void drawRidge(Engine* engine, int width, int height, float horizon, float yaw, float fov,
+    Color edge, Color haze, bool ceiling)
 {
     constexpr int segments = 64;
     std::array<SDL_Vertex, (segments + 1) * 2> vertices;
@@ -38,8 +39,9 @@ void drawCavern(Engine* engine, int width, int height, float horizon, float yaw,
         const float angle = yaw + (t - 0.5f) * fov;
         const float ridge = 0.12f + 0.07f * std::sin(7 * angle) + 0.045f * std::cos(17 * angle)
             + 0.032f * std::abs(std::sin(37 * angle));
-        vertices[2 * i] = {{width * t, horizon - height * (ridge + 0.45f)}, floatColor({8, 9, 15, 255}), {}};
-        vertices[2 * i + 1] = {{width * t, horizon - height * ridge}, floatColor({20, 22, 30, 255}), {}};
+        const float crest = horizon - height * ridge;
+        vertices[2 * i] = {{width * t, ceiling ? crest - height * .45f : crest}, floatColor(edge), {}};
+        vertices[2 * i + 1] = {{width * t, ceiling ? crest : horizon + height * .05f}, floatColor(haze), {}};
         if (i < segments)
         {
             const int v = 2 * i;
@@ -121,7 +123,7 @@ void PaperSky::renderTextureQuad(Engine* engine, Texture* texture, float x, floa
 }
 
 void PaperSky::renderWrappedTexture(Engine* engine, Texture* skyTexture, int viewportWidth, int viewportHeight,
-    int horizonY, float yaw, float horizontalFov) const
+    float horizonY, float yaw, float horizontalFov, Color tint) const
 {
     if (!engine || !skyTexture || viewportWidth <= 0 || viewportHeight <= 0)
     {
@@ -136,31 +138,21 @@ void PaperSky::renderWrappedTexture(Engine* engine, Texture* skyTexture, int vie
         return;
     }
 
-    const float skyHeight = viewportHeight * HorizonRatio;
-    const int sourceWidth = std::clamp(static_cast<int>(textureWidth * horizontalFov / (2.0f * Pi)), 1, textureWidth);
-    float sourceXFloat = std::fmod(yaw / (2.0f * Pi) * textureWidth - sourceWidth * 0.5f, static_cast<float>(textureWidth));
-    if (sourceXFloat < 0)
+    // The mountains and their mist occupy the bottom quarter of the painting.
+    // Fit the full source to the sky band and retain subpixel motion during orbit.
+    SDL_SetTextureScaleMode(skyTexture, SDL_SCALEMODE_LINEAR);
+    const float skyHeight = viewportHeight * .74f;
+    const float sourceWidth = textureWidth * horizontalFov / (2.0f * Pi);
+    float sourceX = std::fmod(yaw / (2.0f * Pi) * textureWidth - sourceWidth * .5f, float(textureWidth));
+    if (sourceX < 0) sourceX += textureWidth;
+    const float firstWidth = std::min(sourceWidth, textureWidth - sourceX);
+    const float split = viewportWidth * (firstWidth / sourceWidth);
+    renderTextureQuad(engine, skyTexture, 0, horizonY - skyHeight, split, skyHeight,
+        sourceX, 0, firstWidth, float(textureHeight), tint);
+    if (firstWidth < sourceWidth)
     {
-        sourceXFloat += textureWidth;
-    }
-
-    int sourceX = static_cast<int>(sourceXFloat);
-    int remainingSourceWidth = sourceWidth;
-    int destinationX = 0;
-    while (remainingSourceWidth > 0)
-    {
-        const int sliceWidth = std::min(remainingSourceWidth, textureWidth - sourceX);
-        const int destinationWidth = remainingSourceWidth == sliceWidth
-            ? viewportWidth - destinationX
-            : static_cast<int>(static_cast<float>(sliceWidth) / sourceWidth * viewportWidth);
-        if (sliceWidth > 0 && destinationWidth > 0)
-        {
-            renderTextureQuad(engine, skyTexture, float(destinationX), horizonY - skyHeight, float(destinationWidth), skyHeight,
-                float(sourceX), 0, float(sliceWidth), textureHeight * HorizonRatio, panoramaTint());
-        }
-        remainingSourceWidth -= sliceWidth;
-        destinationX += destinationWidth;
-        sourceX = 0;
+        renderTextureQuad(engine, skyTexture, split, horizonY - skyHeight, viewportWidth - split, skyHeight,
+            0, 0, sourceWidth - firstWidth, float(textureHeight), tint);
     }
 }
 
@@ -168,16 +160,6 @@ void PaperSky::reset()
 {
     yaw_ = 0.0f;
     yaw_initialized_ = false;
-}
-
-Color PaperSky::panoramaTint() const
-{
-    switch (sky_mode_)
-    {
-    case SkyMode::Dusk: return { 255, 180, 146, 172 };
-    case SkyMode::Dawn: return { 244, 212, 224, 190 };
-    default: return { 255, 255, 255, 255 };
-    }
 }
 
 void PaperSky::generateClouds()
@@ -240,7 +222,7 @@ void PaperSky::generateClouds()
 }
 
 void PaperSky::renderCloudLayer(Engine* engine, int viewportWidth, int viewportHeight,
-    float horizon, float pitch, float yaw, float horizontalFov) const
+    float horizon, float pitch, float yaw, float horizontalFov, Color tint) const
 {
     if (!engine || viewportWidth <= 0 || viewportHeight <= 0 || horizontalFov <= 0 || clouds_.empty())
     {
@@ -294,10 +276,10 @@ void PaperSky::renderCloudLayer(Engine* engine, int viewportWidth, int viewportH
         const int alpha = std::clamp(static_cast<int>(cloud.alpha + std::sin(time * 0.35f + cloud.phase) * 5.0f), 0, 255);
         const float sourceY = (clippedTop - drawY) / std::max(1.0f, drawH) * tex->h;
         const float sourceH = visibleHeight / std::max(1.0f, drawH) * tex->h;
-        auto tint = panoramaTint();
-        tint.a = static_cast<uint8_t>(alpha);
+        auto cloudTint = tint;
+        cloudTint.a = static_cast<uint8_t>(alpha * tint.a / 255);
         renderTextureQuad(engine, texture, drawX, clippedTop, drawW, visibleHeight,
-            0.0f, sourceY, static_cast<float>(tex->w), sourceH, tint);
+            0.0f, sourceY, static_cast<float>(tex->w), sourceH, cloudTint);
     }
 }
 
@@ -305,9 +287,12 @@ void PaperSky::render(Engine* engine, const Camera& camera, Pointf forward, KysC
 {
     const int viewportWidth = static_cast<int>(camera.viewportWidth());
     const int viewportHeight = static_cast<int>(camera.viewportHeight());
+    const auto mode = modeForPreset(preset);
+    const auto sky = palette(mode);
+    const bool night = mode == SkyMode::Moon;
+    const bool mountains = night || mode == SkyMode::Peach;
     const float horizon = camera.horizonY();
-    sky_mode_ = modeForPreset(preset);
-    const Color mist = horizonColor(sky_mode_);
+    const Color mist = sky.horizon;
     engine->fillColor(mist, 0, 0, viewportWidth, viewportHeight, BLENDMODE_NONE);
     if (horizon <= 0) return;
     const float pitch = std::atan2(forward.z, std::hypot(forward.x, forward.y));
@@ -323,17 +308,23 @@ void PaperSky::render(Engine* engine, const Camera& camera, Pointf forward, KysC
     }
 
     const float horizontalFov = horizontalFovRadians(viewportWidth, viewportHeight);
-    const Color zenith = sky_mode_ == SkyMode::Cavern ? Color{8, 9, 15, 255}
-        : sky_mode_ == SkyMode::Day ? Color{54, 107, 169, 255}
-        : sky_mode_ == SkyMode::Dusk ? Color{90, 54, 92, 255} : Color{82, 100, 143, 255};
-    drawBand(engine, viewportWidth, horizon - viewportHeight, horizon, zenith, mist);
-    if (sky_mode_ == SkyMode::Cavern)
+    drawBand(engine, viewportWidth, mountains ? 0.f : horizon - viewportHeight, horizon, sky.zenith, mist);
+    if (mountains)
     {
-        drawCavern(engine, viewportWidth, viewportHeight, horizon, yaw_, horizontalFov);
+        drawRidge(engine, viewportWidth, viewportHeight, horizon, yaw_, horizontalFov,
+            night ? Color{32, 51, 104, 255} : Color{168, 153, 157, 255}, mist, false);
+        drawRidge(engine, viewportWidth, viewportHeight, horizon + viewportHeight * .075f, yaw_ + 1.2f, horizontalFov,
+            night ? Color{14, 33, 65, 255} : Color{91, 123, 126, 255}, mist, false);
+        return;
+    }
+    if (mode == SkyMode::Cavern)
+    {
+        drawRidge(engine, viewportWidth, viewportHeight, horizon, yaw_, horizontalFov,
+            sky.zenith, {20, 22, 30, 255}, true);
         return;
     }
     if (auto* panorama = texture())
-        renderWrappedTexture(engine, panorama, viewportWidth, viewportHeight, static_cast<int>(horizon), yaw_, horizontalFov);
-    renderCloudLayer(engine, viewportWidth, viewportHeight, horizon, pitch, yaw_, horizontalFov);
-    drawBand(engine, viewportWidth, horizon - viewportHeight * 0.18f, horizon, {mist.r, mist.g, mist.b, 0}, mist);
+        renderWrappedTexture(engine, panorama, viewportWidth, viewportHeight, horizon, yaw_, horizontalFov, sky.panoramaTint);
+    renderCloudLayer(engine, viewportWidth, viewportHeight, horizon, pitch, yaw_, horizontalFov, sky.panoramaTint);
+    drawBand(engine, viewportWidth, horizon - viewportHeight * sky.hazeHeight, horizon, {mist.r, mist.g, mist.b, 0}, mist);
 }

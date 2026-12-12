@@ -74,17 +74,19 @@ bool groupPassesSchemaValidation(const std::string& groupName, const TextureGrou
     {
         return false;
     }
+    auto hasSprite = [&](int id) {
+        const auto index = static_cast<std::size_t>(id);
+        return index < group.group_.size() && group.group_[index] && group.group_[index]->hasImage;
+    };
     if (groupName == KysChess::biomeKitTextureGroup(KysChess::BiomeKitPack::MountainSect))
     {
-        for (const int requiredId : { KysChess::SectKitSprite::kWarBanner, KysChess::SectKitSprite::kWarBannerFlip })
-        {
-            if (requiredId < 0 || static_cast<std::size_t>(requiredId) >= group.group_.size()
-                || !group.group_[static_cast<std::size_t>(requiredId)]
-                || !group.group_[static_cast<std::size_t>(requiredId)]->hasImage)
-            {
-                return false;
-            }
-        }
+        return hasSprite(KysChess::SectKitSprite::kWarBanner) && hasSprite(KysChess::SectKitSprite::kWarBannerFlip);
+    }
+    if (groupName == KysChess::biomeKitTextureGroup(KysChess::BiomeKitPack::ChessHubs))
+    {
+        // Older v5 archives lack the garden/observatory tiles and the shared mounted lantern.
+        for (int id = 0; id <= KysChess::ChessHubKitSprite::kBeacon; ++id)
+            if (!hasSprite(id)) return false;
     }
     return true;
 }
@@ -736,12 +738,7 @@ void preloadSubSceneAssets(int submapId)
         {
             preloadTexture("smap", pic);
         }
-        auto plan = KysChess::buildCustomChessHubPlan(resolvedSubmapId);
-        if (!std::ranges::contains(plan.requiredPacks, KysChess::BiomeKitPack::ChessHubs))
-        {
-            plan.requiredPacks.push_back(KysChess::BiomeKitPack::ChessHubs);
-        }
-        preloadKitPacks(plan.requiredPacks);
+        preloadKitPacks(KysChess::buildCustomChessHubPlan(resolvedSubmapId).requiredPacks);
         return;
     }
 

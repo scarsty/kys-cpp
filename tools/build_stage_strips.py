@@ -1,4 +1,4 @@
-"""Pack 6 wuxia stage strip banners into work/game-dev/resource/chess-stage-strips.zip (WebP Q80)."""
+"""Pack wuxia stage strip banners into work/game-dev/resource/chess-stage-strips.zip (WebP Q80)."""
 
 from __future__ import annotations
 
@@ -20,19 +20,21 @@ STRIPS = [
     (3, "strip_3_snow_peak.jpg"),
     (4, "strip_4_palace_finale.jpg"),
     (5, "strip_5_sanctum_gauntlet.jpg"),
+    (6, "strip_6_peach_valley.png"),
+    (7, "strip_7_star_terrace.png"),
 ]
 
 TARGET_W = 960
 TARGET_H = 144
 
 
-def crop_and_grade(src: Image.Image) -> Image.Image:
+def crop_and_grade(src: Image.Image, focus: float = 0.42) -> Image.Image:
     rgb = src.convert("RGBA")
     w, h = rgb.size
     target_ratio = TARGET_W / TARGET_H
     crop_h = max(1, min(h, int(round(w / target_ratio))))
     # Bias slightly above center so horizon, rooflines, and canopies stay framed cleanly.
-    top = max(0, min(h - crop_h, int(round((h - crop_h) * 0.42))))
+    top = max(0, min(h - crop_h, int(round((h - crop_h) * focus))))
     cropped = rgb.crop((0, top, w, top + crop_h)).resize((TARGET_W, TARGET_H), Image.Resampling.LANCZOS)
 
     # Apply a subtle warm-charcoal readability gradient (stronger on the left for Act title text).
@@ -62,7 +64,8 @@ def main() -> None:
         for idx, filename in STRIPS:
             src_path = SOURCE_DIR / filename
             with Image.open(src_path) as img:
-                graded = crop_and_grade(img)
+                # The full moon sits higher than the rooflines in the other paintings.
+                graded = crop_and_grade(img, 0.24 if idx == 7 else 0.42)
                 buf = io.BytesIO()
                 graded.save(buf, format="WEBP", quality=80, method=6)
                 zf.writestr(f"{idx}.webp", buf.getvalue())

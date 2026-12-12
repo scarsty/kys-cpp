@@ -65,6 +65,66 @@ int idx(int x, int y)
     return y * kGrid + x;
 }
 
+void placeWallBeacons(BiomeKitScenePlan& plan, const std::array<StructureKind, kCells>& structKind,
+    const std::array<GroundKind, kCells>& groundKind, bool cave)
+{
+    // Light straight, exposed runs on the two rear walls. Leave foreground rims
+    // clear of fighters' heads, and don't put lamps in foliage or outside a court.
+    auto openFloor = [&](int x, int y) {
+        const auto& cell = plan.at(x, y);
+        if (cell.occupied || !cell.ground.valid()) return false;
+        const auto g = groundKind[idx(x, y)];
+        return cave ? g == GroundKind::CaveFloor
+                    : g == GroundKind::Bluestone || g == GroundKind::TempleStone || g == GroundKind::GraniteRidge;
+    };
+    auto support = [&](StructureKind k) {
+        return cave ? k == StructureKind::CaveRock
+                    : k == StructureKind::WhiteWall || k == StructureKind::ShaolinWall || k == StructureKind::TerracottaWall;
+    };
+    for (Point normal : {Point{1, 0}, Point{0, 1}})
+    {
+        for (int row = 2; row < kGrid - 2; ++row)
+        {
+            auto cellAt = [&](int i) { return normal.x ? Point{row, i} : Point{i, row}; };
+            int start = 0;
+            for (int i = 0; i <= kGrid; ++i)
+            {
+                const auto p = cellAt(i);
+                if (i < kGrid && support(structKind[idx(p.x, p.y)])
+                    && openFloor(p.x + normal.x, p.y + normal.y)
+                    && openFloor(p.x + 2 * normal.x, p.y + 2 * normal.y)) continue;
+                const int length = i - start;
+                if (length >= (cave ? 3 : 6))
+                {
+                    const int count = std::max(1, (length + 5) / 11);
+                    for (int j = 0; j < count; ++j)
+                    {
+                        const Point lamp = cellAt(start + (2 * j + 1) * length / (2 * count));
+                        if (std::ranges::none_of(plan.mountedLights, [&](const auto& prev) {
+                                return std::abs(prev.cell.x - lamp.x) + std::abs(prev.cell.y - lamp.y) < 8;
+                            })) plan.mountedLights.push_back({lamp, normal});
+                    }
+                }
+                start = i + 1;
+            }
+        }
+    }
+    if (!cave) return;
+    for (const auto& [cell, spill] : plan.mountedLights)
+    {
+        // A small patch of reflected firelight connects the rim to the pool on the floor.
+        // Stop at corners rather than tinting the back of an adjoining passage.
+        for (int sign : {-1, 1})
+            for (int i = 0; i < 3; ++i)
+            {
+                const int x = cell.x + sign * i * spill.y, y = cell.y + sign * i * spill.x;
+                if (x < 0 || y < 0 || x >= kGrid || y >= kGrid || structKind[idx(x, y)] != StructureKind::CaveRock
+                    || plan.at(x + spill.x, y + spill.y).occupied) break;
+                plan.at(x, y).beaconWarmth = i == 0 ? 1.f : i == 1 ? .60f : .21f;
+            }
+    }
+}
+
 bool isDirtTile(int tile)
 {
     return tile >= 2 && tile <= 34;
@@ -359,6 +419,8 @@ BiomeKitSpriteRef remapPeriodicBiomeKitGround(BiomeKitSpriteRef ref, int tx, int
         }
         break;
     case BiomeKitPack::ChessHubs:
+        if (auto r = remapRange(ChessHubKitSprite::kPeachPaving)) return *r;
+        if (auto r = remapRange(ChessHubKitSprite::kStarPaving)) return *r;
         if (ref.spriteId >= ChessHubKitSprite::kRiverbankBlendBase
             && ref.spriteId < ChessHubKitSprite::kRiverbankBlendBase
                 + ChessHubKitSprite::kRiverbankBlendRows * ChessHubKitSprite::kRiverbankBlendCols)
@@ -385,6 +447,13 @@ const BiomeKitCellLayers& BiomeKitScenePlan::at(int x, int y) const
 BiomeKitCellLayers& BiomeKitScenePlan::at(int x, int y)
 {
     return cells[idx(x, y)];
+}
+
+BiomeKitSpriteRef BiomeKitScenePlan::extendedGround(int x, int y) const
+{
+    // Continue only the repeating ground pattern outside the playable diamond, never props or decals.
+    const auto& edge = at(std::clamp(x, 0, kGridSize - 1), std::clamp(y, 0, kGridSize - 1));
+    return remapPeriodicBiomeKitGround(edge.ground, x, y);
 }
 
 bool hasBiomeKitBattlefield(int battlefieldId)
@@ -515,6 +584,7 @@ std::optional<BiomeKitScenePlan> resolveBattlefieldBiomeKit(
     const bool mountainCave = battlefield.biomeArchetype == ChessBattlefieldBiomeArchetype::MountainCave
         || (authoredId == 16);
     const bool snowMountain = (authoredId == 0);
+    const bool hall = authoredId == 20 || authoredId == 23;
 
     auto earthTile = [&](int x, int y) -> int { return battlefield.layers[idx(x, y)] / 2; };
     auto bldgTile = [&](int x, int y) -> int { return battlefield.layers[kCells + idx(x, y)] / 2; };
@@ -1101,6 +1171,11 @@ std::optional<BiomeKitScenePlan> resolveBattlefieldBiomeKit(
         }
     }
 
+    if (mountainCave)
+    {
+        placeWallBeacons(plan, structKind, groundKind, true);
+        if (!plan.mountedLights.empty()) plan.requiredPacks.push_back(BiomeKitPack::ChessHubs);
+    }
     if (authoredId == 16)
     {
         return plan;
@@ -1479,12 +1554,11 @@ std::optional<BiomeKitScenePlan> resolveBattlefieldBiomeKit(
                     ref = { BiomeKitPack::PalaceEstate, PalaceKitSprite::kBrazier };
                     break;
                 case 1298:
-                    ref = { BiomeKitPack::PalaceEstate, PalaceKitSprite::kFloorLamp };
-                    break;
                 case 1296:
                 case 1297:
                 case 1472:
-                    ref = { BiomeKitPack::PalaceEstate, PalaceKitSprite::kLantern };
+                    // Wooden hanging lamps belong by furniture, stone lanterns at outdoor gates.
+                    ref = { BiomeKitPack::PalaceEstate, hall ? PalaceKitSprite::kFloorLamp : PalaceKitSprite::kLantern };
                     break;
                 case 1295:
                 case 1437:
@@ -1576,15 +1650,47 @@ std::optional<BiomeKitScenePlan> resolveBattlefieldBiomeKit(
         }
     }
 
+    const bool garden = theme == BiomeThemeOverride::PeachValley;
+    const bool observatory = theme == BiomeThemeOverride::StarTerrace;
+    auto addPack = [&](BiomeKitPack pack)
+    {
+        if (pack != BiomeKitPack::None && !std::ranges::contains(plan.requiredPacks, pack))
+        {
+            plan.requiredPacks.push_back(pack);
+        }
+    };
+    // Wayfinding lights in poor visibility; ceremonial lights at dusk. Do not
+    // dress sunny courtyards or replace wilderness props with arbitrary lamps.
+    const bool night = observatory || theme == BiomeThemeOverride::SanctumGauntlet;
+    const bool dusk = theme == BiomeThemeOverride::PalaceFinale || theme == BiomeThemeOverride::SongshanAutumn
+        || (theme == BiomeThemeOverride::None && authoredId == 10);
+    const bool poorVisibility = theme == BiomeThemeOverride::JiangnanRiverside || theme == BiomeThemeOverride::SnowPeak
+        || (theme == BiomeThemeOverride::None && authoredId == 5);
+    if (riverside && (night || poorVisibility))
+    {
+        // Only the four end posts of the bridge get guide lights. Leave the ford dark.
+        for (int y = 1; y < kGrid - 1; ++y)
+            for (int x = 0; x < kGrid; ++x)
+            {
+                const auto rail = plan.at(x, y).paperRail;
+                if (!rail.valid() || rail.spriteId == RiversideKitSprite::kPaperRailBase + 10) continue;
+                plan.mountedLights.push_back({{x, y}, {0, groundKind[idx(x, y + 1)] == GroundKind::WoodPlank ? 1 : -1}});
+            }
+    }
+    else if ((night || dusk || poorVisibility) && (authoredId == 5 || authoredId == 8 || authoredId == 10))
+        placeWallBeacons(plan, structKind, groundKind, false);
+    else if ((night || dusk) && authoredId == 21)
+    {
+        // A matched pair on each side of the fighting ring, between the corner drums.
+        for (int x : {20, 41})
+            for (int y : {25, 35})
+                if (structKind[idx(x, y)] == StructureKind::StoneBalustrade)
+                    plan.mountedLights.push_back({{x, y}, {x == 20 ? 1 : -1, 0}});
+    }
+    if (!plan.mountedLights.empty()) addPack(BiomeKitPack::ChessHubs);
+
     if (theme != BiomeThemeOverride::None)
     {
-        auto addPack = [&](BiomeKitPack pack)
-        {
-            if (pack != BiomeKitPack::None && !std::ranges::contains(plan.requiredPacks, pack))
-            {
-                plan.requiredPacks.push_back(pack);
-            }
-        };
         auto isTreeRef = [](BiomeKitSpriteRef ref) -> bool
         {
             if (ref.pack == BiomeKitPack::SharedNature)
@@ -1625,15 +1731,42 @@ std::optional<BiomeKitScenePlan> resolveBattlefieldBiomeKit(
             }
             return false;
         };
-        auto remapTree = [&](BiomeKitSpriteRef ref, int x, int y) -> BiomeKitSpriteRef
+        auto remapProp = [&](BiomeKitSpriteRef ref, int x, int y) -> BiomeKitSpriteRef
         {
+            const int h = (x * 7 + y * 13) & 7;
+            if (theme != BiomeThemeOverride::SnowPeak && !observatory && ref.pack == BiomeKitPack::SnowMountain
+                && ref.spriteId >= SnowKitSprite::kBoulderLarge && ref.spriteId <= SnowKitSprite::kBoulderSmall)
+            {
+                addPack(BiomeKitPack::SharedNature);
+                return {BiomeKitPack::SharedNature, NatureKitSprite::kBoulderGrey};
+            }
+            if (theme == BiomeThemeOverride::SnowPeak && isBoulderRef(ref))
+            {
+                addPack(BiomeKitPack::SnowMountain);
+                return {BiomeKitPack::SnowMountain, (x + y) % 2 == 0 ? SnowKitSprite::kBoulderLarge : SnowKitSprite::kBoulderMedium};
+            }
+            if (garden || observatory)
+            {
+                if (mountainCave) return ref;
+                using namespace ChessHubKitSprite;
+                if (!hall && isPalaceLamp(ref))
+                {
+                    addPack(BiomeKitPack::ChessHubs);
+                    return {BiomeKitPack::ChessHubs, garden ? kGardenLamp : kStarLamp};
+                }
+            }
             if (!isTreeRef(ref))
             {
                 return ref;
             }
-            const int h = (x * 7 + y * 13) & 7;
             switch (theme)
             {
+            case BiomeThemeOverride::PeachValley:
+                addPack(BiomeKitPack::ChessHubs);
+                return {BiomeKitPack::ChessHubs, h < 5 ? ChessHubKitSprite::kPeachTree : ChessHubKitSprite::kPalePeachTree};
+            case BiomeThemeOverride::StarTerrace:
+                addPack(BiomeKitPack::ChessHubs);
+                return {BiomeKitPack::ChessHubs, ChessHubKitSprite::kMoonPine};
             case BiomeThemeOverride::SpringBamboo:
                 addPack(BiomeKitPack::SharedNature);
                 return { BiomeKitPack::SharedNature,
@@ -1706,10 +1839,41 @@ std::optional<BiomeKitScenePlan> resolveBattlefieldBiomeKit(
                 const bool isStoneFloor = (gk == GroundKind::Courtyard || gk == GroundKind::Bluestone || gk == GroundKind::TempleStone || gk == GroundKind::GraniteRidge);
                 if (!mountainCave && !riverside)
                 {
+                    // Keep the ridge's original silhouette, not white snow under a summer canopy.
+                    if (gk == GroundKind::Snow && !observatory && theme != BiomeThemeOverride::SnowPeak
+                        && theme != BiomeThemeOverride::SanctumGauntlet)
+                    {
+                        cell.ground = theme == BiomeThemeOverride::SongshanAutumn
+                            ? BiomeKitSpriteRef{BiomeKitPack::MountainSect, SectKitSprite::kGroundLoamBase + periodic}
+                            : BiomeKitSpriteRef{BiomeKitPack::SharedNature, NatureKitSprite::kGroundGrassBase + periodic};
+                        addPack(cell.ground.pack);
+                    }
                     switch (theme)
                     {
+                    case BiomeThemeOverride::PeachValley:
+                    case BiomeThemeOverride::StarTerrace:
+                        if (garden && gk == GroundKind::Loam)
+                        {
+                            cell.ground = {BiomeKitPack::SharedNature, NatureKitSprite::kGroundGrassBase + periodic};
+                            cell.groundOverlay = {};
+                            addPack(cell.ground.pack);
+                        }
+                        else if (isStoneFloor || gk == GroundKind::Terrace)
+                        {
+                            const int base = garden ? ChessHubKitSprite::kPeachPaving : ChessHubKitSprite::kStarPaving;
+                            cell.ground = {BiomeKitPack::ChessHubs, base + periodic};
+                            // Phase the entire court to the centered inlay, not the map origin.
+                            if (observatory && authoredId == 21)
+                            {
+                                const int u = x - 27, v = y - 26;
+                                cell.ground.spriteId = (u >= 0 && u < 8 && v >= 0 && v < 8)
+                                    ? ChessHubKitSprite::kStarChart + u + v * 8 : base + (u & 3) + (v & 3) * 4;
+                            }
+                            addPack(cell.ground.pack);
+                        }
+                        break;
                     case BiomeThemeOverride::SpringBamboo:
-                        if (gk == GroundKind::Snow || gk == GroundKind::Loam)
+                        if (gk == GroundKind::Loam)
                         {
                             addPack(BiomeKitPack::SharedNature);
                             cell.ground = { BiomeKitPack::SharedNature, NatureKitSprite::kGroundGrassBase + periodic };
@@ -1717,15 +1881,17 @@ std::optional<BiomeKitScenePlan> resolveBattlefieldBiomeKit(
                         }
                         break;
                     case BiomeThemeOverride::SongshanAutumn:
-                        if (gk == GroundKind::Grass || gk == GroundKind::Snow)
+                        if ((isOutdoorNatural || isStoneFloor) && !cell.occupied && !cell.groundSecondaryOverlay.valid())
                         {
-                            if (((x * 19 + y * 37) % 13) == 0 && !cell.occupied && !cell.groundSecondaryOverlay.valid())
+                            // Leaves collect along the lee of trees and walls, not in a grid across the field.
+                            if (((x > 0 && plan.at(x - 1, y).occupied) || (y > 0 && plan.at(x, y - 1).occupied))
+                                && (x * 19 + y * 37) % 7 < 3)
                             {
                                 addPack(BiomeKitPack::SharedNature);
                                 cell.groundSecondaryOverlay = { BiomeKitPack::SharedNature, NatureKitSprite::kDecalFallenLeaves };
                             }
                         }
-                        if (gk == GroundKind::Bluestone || gk == GroundKind::Courtyard)
+                        if ((gk == GroundKind::Bluestone && authoredId != 21) || gk == GroundKind::Courtyard)
                         {
                             addPack(BiomeKitPack::MountainSect);
                             cell.ground = { BiomeKitPack::MountainSect, SectKitSprite::kGroundTempleStoneBase + periodic };
@@ -1741,7 +1907,8 @@ std::optional<BiomeKitScenePlan> resolveBattlefieldBiomeKit(
                         }
                         break;
                     case BiomeThemeOverride::PalaceFinale:
-                        if (isStoneFloor || gk == GroundKind::Dirt)
+                        // Don't replace a winding dirt path with jagged, untrimmed paving.
+                        if (isStoneFloor && !(authoredId == 21 && gk == GroundKind::Bluestone))
                         {
                             addPack(BiomeKitPack::PalaceEstate);
                             cell.ground = { BiomeKitPack::PalaceEstate, PalaceKitSprite::kGroundCourtyardBase + periodic };
@@ -1764,16 +1931,8 @@ std::optional<BiomeKitScenePlan> resolveBattlefieldBiomeKit(
                 }
 
                 // Pure-visual tree & boulder reskinning (including Riverside banks!).
-                cell.foregroundPrimary = remapTree(cell.foregroundPrimary, x, y);
-                cell.foregroundSecondary = remapTree(cell.foregroundSecondary, x, y);
-                if (theme == BiomeThemeOverride::SnowPeak && isBoulderRef(cell.foregroundPrimary))
-                {
-                    addPack(BiomeKitPack::SnowMountain);
-                    cell.foregroundPrimary = {
-                        BiomeKitPack::SnowMountain,
-                        ((x + y) % 2 == 0) ? SnowKitSprite::kBoulderLarge : SnowKitSprite::kBoulderMedium,
-                    };
-                }
+                cell.foregroundPrimary = remapProp(cell.foregroundPrimary, x, y);
+                cell.foregroundSecondary = remapProp(cell.foregroundSecondary, x, y);
             }
         }
     }
@@ -2020,7 +2179,7 @@ std::optional<BiomeKitScenePlan> resolveSubMapBiomeKit(
                 markFootprintOccupied(plan, claimed, x, y, 1, 1);
                 break;
             case 1774:
-                // Covered by the right half of uncut kStoneGoTable anchored on (15,29) so Su Xinghe on (16,28) draws cleanly over it.
+                // The second legacy table tile is now the seated host's space; draw only the event there.
                 markFootprintOccupied(plan, claimed, x, y, 1, 1);
                 break;
             default:

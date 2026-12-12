@@ -17,13 +17,213 @@ using namespace KysChess;
 TEST_CASE("Paper sky follows the atmosphere preset", "[chess][atmosphere]")
 {
     using enum BattleAtmospherePreset;
-    for (auto preset : { SunlitCourtyard, ForestBreeze, SnowMountain, TempleHall, BambooHermitage })
+    for (auto preset : { SunlitCourtyard, ForestBreeze, TempleHall })
         CHECK(PaperSky::modeForPreset(preset) == PaperSky::SkyMode::Day);
+    CHECK(PaperSky::modeForPreset(BambooHermitage) == PaperSky::SkyMode::Spring);
+    CHECK(PaperSky::modeForPreset(SnowMountain) == PaperSky::SkyMode::Winter);
+    CHECK(PaperSky::modeForPreset(PalaceFinale) == PaperSky::SkyMode::Palace);
     CHECK(PaperSky::modeForPreset(SunsetRidge) == PaperSky::SkyMode::Dusk);
     CHECK(PaperSky::modeForPreset(TreasureCavern) == PaperSky::SkyMode::Cavern);
     const auto fog = PaperSky::horizonColor(PaperSky::SkyMode::Cavern);
     CHECK(std::max({fog.r, fog.g, fog.b}) < 48);
-    CHECK(PaperSky::modeForPreset(MistyMountainRain) == PaperSky::SkyMode::Dawn);
+    CHECK(PaperSky::modeForPreset(MistyMountainRain) == PaperSky::SkyMode::Mist);
+}
+
+TEST_CASE("Garden shafts land on the lit ground and observatory lamps retain their colors at milestones", "[chess][atmosphere]")
+{
+    BiomeKitScenePlan plan;
+    plan.cells.resize(plan.kCellCount);
+    plan.at(31, 30).foregroundPrimary = {BiomeKitPack::ChessHubs, ChessHubKitSprite::kPeachTree};
+    std::vector<BattleCastShadow> shadows;
+    std::vector<BattleGroundQuad> pools, shafts;
+    const auto garden = BattleAtmosphere::profileForSubMap(1006, BiomeThemeOverride::PeachValley, false);
+    CHECK(PaperSky::modeForPreset(garden.preset) == PaperSky::SkyMode::Peach);
+    for (auto layout : {BattleShadowLayout::ClassicIsometric, BattleShadowLayout::Paper25D})
+    {
+        BattleAtmosphere::buildCastShadows(plan, garden, {32, 32}, 8, 8, shadows, {}, 0, layout);
+        BattleAtmosphere::buildStageLights(shadows, garden, 1.0, pools, shafts);
+        REQUIRE(pools.size() == 1);
+        REQUIRE(shafts.size() == 1);
+        const auto& beam = shafts.front();
+        const auto sun = garden.sun.worldShadowPerZ();
+        CHECK(std::abs(beam.wx[2] + beam.wx[3] - pools[0].wx[0] - pools[0].wx[2]) < .002f);
+        CHECK(std::abs(beam.wy90[2] + beam.wy90[3] - pools[0].wy90[0] - pools[0].wy90[2]) < .002f);
+        CHECK(std::abs((beam.wx[2] + beam.wx[3] - beam.wx[0] - beam.wx[1]) * .5f - sun.x * beam.topZ) < .002f);
+        CHECK(std::abs((beam.wx[0] + beam.wx[1]) * .5f - (31 - 30 + 64) * 36.f) < .002f);
+        const float lift = layout == BattleShadowLayout::ClassicIsometric ? kClassicTileCenterOffsetPx : 0.f;
+        CHECK(std::abs((beam.wy90[0] + beam.wy90[1]) * .5f - (31 + 30) * 36.f + 2 * lift) < .002f);
+        plan.at(33, 29).foregroundPrimary = {BiomeKitPack::PalaceEstate, PalaceKitSprite::kExtWallBase};
+        BattleAtmosphere::buildCastShadows(plan, garden, {32, 32}, 8, 8, shadows, {}, 0, layout);
+        BattleAtmosphere::buildStageLights(shadows, garden, 1.0, pools, shafts);
+        CHECK(pools.empty());
+        CHECK(shafts.empty());
+        plan.at(33, 29).foregroundPrimary = {};
+    }
+    const auto night = BattleAtmosphere::profileForSubMap(1007, BiomeThemeOverride::StarTerrace, true);
+    CHECK(PaperSky::modeForPreset(night.preset) == PaperSky::SkyMode::Moon);
+    CHECK(night.sunShaftAlpha == 0);
+    plan.at(31, 30).foregroundPrimary = {BiomeKitPack::ChessHubs, ChessHubKitSprite::kArmillary};
+    plan.at(32, 32).foregroundPrimary = {BiomeKitPack::ChessHubs, ChessHubKitSprite::kStarLamp};
+    BattleAtmosphere::buildCastShadows(plan, night, {32, 32}, 8, 8, shadows);
+    BattleAtmosphere::buildStageLights(shadows, night, 0, pools, shafts);
+    CHECK(shafts.empty());
+    CHECK(std::ranges::any_of(pools, [](const auto& q) { return q.color.b > q.color.r; }));
+    CHECK(std::ranges::any_of(pools, [](const auto& q) { return q.color.r > q.color.b; }));
+    CHECK(BattleAtmosphere::silhouetteOpacity(plan.at(32, 32).foregroundPrimary, night) == 0.f);
+    BattleAtmosphere::buildCastShadowQuads(shadows, night, pools, 1, true, true);
+    CHECK(pools.size() == 2);
+}
+
+TEST_CASE("Hall fixtures keep indoor lighting while generated courtyards remain open", "[chess][atmosphere]")
+{
+    using enum BiomeThemeOverride;
+    for (const auto theme : {None, SpringBamboo, JiangnanRiverside, PeachValley, SongshanAutumn,
+        StarTerrace, SnowPeak, PalaceFinale, SanctumGauntlet})
+    {
+        for (int id : {20, 23})
+        {
+            const auto hall = BattleAtmosphere::profileForBattlefield(ChessBattlefieldDefinition{.id = id}, theme, false);
+            CHECK(hall.indoorFill.has_value());
+            CHECK(hall.weather == BattleWeatherKind::TempleIncense);
+            CHECK_FALSE(hall.enableDynamicWeatherCycle);
+            CHECK(hall.sunShaftAlpha == 0);
+        }
+        const auto yard = BattleAtmosphere::profileForBattlefield(ChessBattlefieldDefinition{
+            .id = 23, .biomeArchetype = ChessBattlefieldBiomeArchetype::PalaceCourtyard}, theme, false);
+        CHECK_FALSE(yard.indoorFill.has_value());
+    }
+}
+
+TEST_CASE("The Sanctum uses open sky on the river and room lighting only under cover", "[chess][atmosphere]")
+{
+    constexpr auto theme = BiomeThemeOverride::SanctumGauntlet;
+    const auto river = BattleAtmosphere::profileForBattlefield(
+        ChessBattlefieldDefinition{.id = ChessRiversideMap::BattlefieldId}, theme, true);
+    CHECK(river.preset == BattleAtmospherePreset::SanctumGorge);
+    CHECK(PaperSky::modeForPreset(river.preset) == PaperSky::SkyMode::Gorge);
+    CHECK(BattleAtmosphere::ambientLayer(river, 0, 0).repeat);
+    CHECK(river.sunShaftAlpha == 0);
+    for (const auto& cave : {BattleAtmosphere::profileForSubMap(1005, theme, true),
+             BattleAtmosphere::profileForBattlefield(ChessBattlefieldDefinition{.id = 16}, theme, true)})
+    {
+        CHECK(cave.preset == BattleAtmospherePreset::TreasureCavern);
+        CHECK_FALSE(BattleAtmosphere::ambientLayer(cave, 0, 0).repeat);
+    }
+}
+
+TEST_CASE("Room light clamps on both sides of the map in Classic and Paper", "[chess][atmosphere]")
+{
+    const BattleAmbientLayer layer{.repeat = false};
+    constexpr int size = BattleAtmosphere::kAmbientTextureSize;
+    std::vector<std::uint8_t> rgba(size * size * 4);
+    rgba[0] = 255;
+    CHECK(layer.sample(rgba, {-50, -20}).r == 1);
+    CHECK(layer.sample(rgba, {layer.width + 50, -20}).r == 0);
+    std::vector<SDL_Vertex> vertices;
+    std::vector<int> indices;
+    BattleAtmosphere::appendAmbientGeometry(layer, layer.width + 120, layer.height + 80, -50, -20, vertices, indices);
+    REQUIRE(vertices.size() == 9 * 4);
+    CHECK(indices.size() == 9 * 6);
+    for (const auto& v : vertices)
+    {
+        CHECK(v.tex_coord.x == std::clamp((v.position.x - 50) / layer.width, 0.f, 1.f));
+        CHECK(v.tex_coord.y == std::clamp((v.position.y - 20) / layer.height, 0.f, 1.f));
+    }
+}
+
+TEST_CASE("Indoor bounce follows the room, not the weather or the space beyond a solid wall", "[chess][atmosphere]")
+{
+    BiomeKitScenePlan plan;
+    plan.cells.resize(plan.kCellCount);
+    for (int x = 20; x <= 44; ++x)
+        for (int y = 20; y <= 44; ++y)
+            plan.at(x, y).ground = {BiomeKitPack::MountainCave, CaveKitSprite::kGroundCaveFloorBase};
+    const auto cave = BattleAtmosphere::profileForBattlefield(16);
+    REQUIRE(cave.indoorFill);
+    const auto layer = BattleAtmosphere::ambientLayer(cave, 1032, 1);
+    auto rgba = BattleAtmosphere::generateRoomLightRgba(plan, *cave.indoorFill, true);
+    auto sample = [&](int x) { return layer.sample(rgba, {36.f * (32 + x), 36.f * (32 + x)}).r; };
+    CHECK(sample(32) > sample(21));
+    CHECK(sample(21) > sample(17));
+    CHECK(sample(32) == BattleAtmosphere::ambientLayer(cave, 0, 0).sample(rgba, {2304, 2304}).r);
+    CHECK(sample(17) == layer.sample(rgba, {2304, -2304}).r);
+    CHECK(sample(17) == layer.sample(rgba, {2304 + BattleAmbientLayer::width, 2304}).r);
+
+    const auto chamber = sample(30);
+    for (int y = 20; y <= 44; ++y) plan.at(32, y).occupied = true;
+    rgba = BattleAtmosphere::generateRoomLightRgba(plan, *cave.indoorFill, true);
+    const auto byWall = sample(30);
+    CHECK(byWall < chamber);
+    for (int x = 33; x <= 44; ++x)
+        for (int y = 20; y <= 44; ++y) plan.at(x, y).ground = {};
+    rgba = BattleAtmosphere::generateRoomLightRgba(plan, *cave.indoorFill, true);
+    CHECK(sample(30) == byWall);
+}
+
+TEST_CASE("Fixture pools stay under their sprite as the campaign sun changes", "[chess][atmosphere]")
+{
+    using enum BiomeThemeOverride;
+    using namespace ChessHubKitSprite;
+    for (int id : {kSnowCampfire, kSanctumAltar})
+        CHECK(BattleAtmosphere::fixtureLight({BiomeKitPack::ChessHubs, id}) == StageLight::Hearth);
+    CHECK(BattleAtmosphere::fixtureLight({BiomeKitPack::PalaceEstate, PalaceKitSprite::kChest}) == StageLight::None);
+    CHECK(BattleAtmosphere::fixtureLight({BiomeKitPack::MountainSect, SectKitSprite::kBronzeCauldron}) == StageLight::None);
+    BiomeKitScenePlan plan;
+    plan.cells.resize(plan.kCellCount);
+    plan.at(30, 30).foregroundPrimary = {BiomeKitPack::PalaceEstate, PalaceKitSprite::kFloorLamp};
+    std::vector<BattleCastShadow> shadows;
+    std::vector<BattleGroundQuad> pools, shafts;
+    for (auto theme : {None, SpringBamboo, JiangnanRiverside, PeachValley, SongshanAutumn,
+        StarTerrace, SnowPeak, PalaceFinale, SanctumGauntlet})
+        for (auto layout : {BattleShadowLayout::ClassicIsometric, BattleShadowLayout::Paper25D})
+        {
+            const auto profile = BattleAtmosphere::profileForBattlefield(ChessBattlefieldDefinition{.id = 23}, theme, false);
+            BattleAtmosphere::buildCastShadows(plan, profile, {32, 32}, 8, 8, shadows, {}, 0, layout);
+            BattleAtmosphere::buildStageLights(shadows, profile, 4, pools, shafts);
+            REQUIRE(pools.size() == 1);
+            CHECK(shafts.empty());
+            const auto& q = pools.front();
+            const float y = layout == BattleShadowLayout::Paper25D ? 36.f * 61 : 36.f * 60 - 2 * kClassicTileCenterOffsetPx;
+            CHECK(std::abs((q.wx[0] + q.wx[2]) * .5f - 2304.f) < .001f);
+            CHECK(std::abs((q.wy90[0] + q.wy90[2]) * .5f - y) < .001f);
+        }
+}
+
+TEST_CASE("Projection from a hall window needs an unobstructed approach to the carpet", "[chess][atmosphere]")
+{
+    using namespace PalaceKitSprite;
+    BiomeKitScenePlan plan;
+    plan.cells.resize(plan.kCellCount);
+    for (int y = 29; y <= 31; ++y)
+    {
+        auto& wall = plan.at(30, y);
+        wall.foregroundPrimary = {BiomeKitPack::PalaceEstate, kIntWallBase + 5};
+        wall.paperWallSide = {BiomeKitPack::PalaceEstate, kPaperIntWallSide};
+        wall.paperWallHeight = 80;
+    }
+    plan.at(31, 30).ground = {BiomeKitPack::PalaceEstate, kGroundCarpetBase};
+    const auto hall = BattleAtmosphere::profileForBattlefield(23);
+    std::vector<BattleCastShadow> shadows;
+    std::vector<BattleGroundQuad> pools, shafts;
+    for (auto layout : {BattleShadowLayout::ClassicIsometric, BattleShadowLayout::Paper25D})
+    {
+        auto project = [&] {
+            BattleAtmosphere::buildCastShadows(plan, hall, {32, 32}, 8, 8, shadows, {}, 0, layout);
+            BattleAtmosphere::buildStageLights(shadows, hall, 0, pools, shafts);
+            CHECK(pools.empty());
+        };
+        project();
+        REQUIRE(shafts.size() == 1);
+        CHECK(shafts[0].topZ == 0);
+        plan.at(30, 30).paperWallSide.spriteId = kPaperIntDoorSide;
+        project();
+        CHECK(shafts.empty());
+        plan.at(30, 30).paperWallSide.spriteId = kPaperIntWallSide;
+        plan.at(31, 30).paperWallHeight = 80;
+        project();
+        CHECK(shafts.empty());
+        plan.at(31, 30).paperWallHeight = 0;
+    }
 }
 
 TEST_CASE("Paper clouds clip to both the horizon and the viewport", "[chess][atmosphere]")
@@ -138,47 +338,42 @@ TEST_CASE("BattleAtmosphere selects biome-appropriate lighting and weather profi
     CHECK(snow.preset == BattleAtmospherePreset::SnowMountain);
     CHECK(snow.weather == BattleWeatherKind::SnowFlurries);
     CHECK(snow.particleCount == 52);
-    CHECK(snow.enableCloudShadows);
+    CHECK_FALSE(snow.indoorFill.has_value());
 
     const auto cave = BattleAtmosphere::profileForBattlefield(16);
     CHECK(cave.preset == BattleAtmospherePreset::TreasureCavern);
     CHECK(cave.weather == BattleWeatherKind::CavernDust);
-    CHECK_FALSE(cave.enableCloudShadows);
-    CHECK(cave.enableCavernTorches);
+    CHECK(cave.indoorFill.has_value());
 
     const auto emei = BattleAtmosphere::profileForBattlefield(20);
     CHECK(emei.preset == BattleAtmospherePreset::TempleHall);
     CHECK(emei.weather == BattleWeatherKind::TempleIncense);
-    CHECK_FALSE(emei.enableCloudShadows);
-    CHECK(emei.sunShaftCount == 4);
+    CHECK(emei.indoorFill.has_value());
 
     const auto forest = BattleAtmosphere::profileForBattlefield(24);
     CHECK(forest.preset == BattleAtmospherePreset::ForestBreeze);
     CHECK(forest.weather == BattleWeatherKind::ForestLeaves);
-    CHECK(forest.enableCloudShadows);
+    CHECK_FALSE(forest.indoorFill.has_value());
 
     const auto shaolin = BattleAtmosphere::profileForBattlefield(8);
     CHECK(shaolin.preset == BattleAtmospherePreset::SunlitCourtyard);
     CHECK(shaolin.weather == BattleWeatherKind::TempleIncense);
-    CHECK(shaolin.enableCloudShadows);
-    CHECK(shaolin.sunShaftCount == 3);
+    CHECK_FALSE(shaolin.indoorFill.has_value());
 
     const auto kongtong = BattleAtmosphere::profileForBattlefield(5);
     CHECK(kongtong.preset == BattleAtmospherePreset::MistyMountainRain);
     CHECK(kongtong.weather == BattleWeatherKind::MountainMistRain);
     CHECK(kongtong.particleCount == 44);
-    CHECK(kongtong.enableCloudShadows);
+    CHECK_FALSE(kongtong.indoorFill.has_value());
 
     const auto taishan = BattleAtmosphere::profileForBattlefield(10);
     CHECK(taishan.preset == BattleAtmospherePreset::SunsetRidge);
     CHECK(taishan.weather == BattleWeatherKind::ForestLeaves);
-    CHECK(taishan.sunShaftCount == 4);
 
     const auto leigu = BattleAtmosphere::profileForSubMap(53);
     CHECK(leigu.preset == BattleAtmospherePreset::BambooHermitage);
     CHECK(leigu.weather == BattleWeatherKind::ForestLeaves);
-    CHECK(leigu.enableCloudShadows);
-    CHECK(leigu.aerialRayCount == 4);
+    CHECK_FALSE(leigu.indoorFill.has_value());
 }
 
 TEST_CASE("BattleAtmosphere builds bounded directional cast shadows and suppresses interior walls", "[chess][atmosphere]")
@@ -472,15 +667,21 @@ TEST_CASE("BattleAtmosphere ground lighting stays clamped inside the 64x64 terra
     assertInsideDiamond(quads[0]);
     assertInsideDiamond(quads[1]);
 
-    // Sun shafts stay strictly inside the terrain diamond across all segments.
-    BattleAtmosphere::buildSunShaftQuads(profile, 12.3, quads);
-    REQUIRE_FALSE(quads.empty());
-    for (const auto& q : quads)
-    {
-        assertInsideDiamond(q);
-    }
+    // Crop the landing at the map edge without stretching the remaining light.
+    // A crown projecting entirely off the terrain cannot leave an orphan shaft.
+    const std::array lights{
+        BattleCastShadow{.gridX = 63.85f, .gridY = 63.5f, .canopy = true, .light = StageLight::Canopy},
+        BattleCastShadow{.gridX = 72, .gridY = 72, .canopy = true, .light = StageLight::Canopy},
+    };
+    std::vector<BattleGroundQuad> shafts;
+    BattleAtmosphere::buildStageLights(lights, BattleAtmosphere::profileForBattlefield(24), 12.3, quads, shafts);
+    REQUIRE(quads.size() == 1);
+    REQUIRE(shafts.size() == 1);
+    assertInsideDiamond(quads.front());
+    CHECK(quads.front().u[2] < .4f);
+    CHECK(quads.front().v[2] < .8f);
 
-    // Cavern torches stay inside the terrain diamond and skip areas far from walkable cavern floor.
+    // Light the exposed back walls, never the foreground or the center of a chamber.
     ChessBattlefieldDefinition cave;
     cave.id = 16;
     cave.layers.assign(static_cast<std::size_t>(BiomeKitScenePlan::kCellCount * 2), 0);
@@ -493,12 +694,25 @@ TEST_CASE("BattleAtmosphere ground lighting stays clamped inside the 64x64 terra
     }
     const auto cavePlan = resolveBattlefieldBiomeKit(cave);
     REQUIRE(cavePlan.has_value());
-    BattleAtmosphere::buildCavernTorchQuads(&*cavePlan, 1.5, quads);
-    REQUIRE_FALSE(quads.empty());
-    CHECK(quads.size() < 36);
-    for (const auto& q : quads)
+    quads.clear();
+    BattleAtmosphere::appendBeaconPools(*cavePlan, BattleShadowLayout::Paper25D,
+        BattleAtmosphere::profileForBattlefield(cave), 1.5, quads);
+    REQUIRE(cavePlan->mountedLights.size() == 2);
+    REQUIRE(quads.size() == cavePlan->mountedLights.size());
+    for (size_t i = 0; i < quads.size(); ++i)
     {
+        const auto& [p, spill] = cavePlan->mountedLights[i];
+        CHECK(spill.x + spill.y == 1);
+        CHECK(cavePlan->at(p.x, p.y).occupied);
+        CHECK_FALSE(cavePlan->at(p.x + spill.x, p.y + spill.y).occupied);
+        const auto& q = quads[i];
         assertInsideDiamond(q);
+        for (int k = 0; k < 4; ++k)
+        {
+            const float x = (q.wx[k] + q.wy90[k]) / 72.f - 32;
+            const float y = (q.wy90[k] - q.wx[k]) / 72.f + 32;
+            CHECK((x - p.x) * spill.x + (y - p.y) * spill.y >= .499f);
+        }
     }
 }
 
@@ -541,11 +755,11 @@ TEST_CASE("Receiver shade follows clipped elevated walls and canopies without se
 TEST_CASE("Cloud projection agrees at world anchors, tile seams and the transparent horizon", "[chess][atmosphere]")
 {
     const BattleAtmosphereProfile profile;
-    const auto layer = BattleAtmosphere::cloudLayer(profile, 13.25, 0.75f);
+    const auto layer = BattleAtmosphere::ambientLayer(profile, 13.25, 0.75f);
     const auto rgba = BattleAtmosphere::generateCloudShadowRgba(profile);
     const Pointf p{layer.scroll.x, 2 * layer.scroll.y};
     const auto a = layer.sample(rgba, p);
-    const auto b = layer.sample(rgba, p + Pointf{BattleCloudLayer::width, -2 * BattleCloudLayer::height});
+    const auto b = layer.sample(rgba, p + Pointf{BattleAmbientLayer::width, -2 * BattleAmbientLayer::height});
     CHECK(a.r == b.r);
     CHECK(a.g == b.g);
     CHECK(a.b == b.b);
@@ -556,11 +770,8 @@ TEST_CASE("Cloud projection agrees at world anchors, tile seams and the transpar
     CHECK(color.r == std::lround(220 * a.r));
     CHECK(color.a == 72);
     const auto sanctum = BattleAtmosphere::profileForSubMap(53, BiomeThemeOverride::SanctumGauntlet, true);
-    CHECK_FALSE(sanctum.enableCloudShadows);
     CHECK_FALSE(sanctum.enableDynamicWeatherCycle);
-    CHECK(sanctum.sunShaftCount == 0);
-    CHECK(sanctum.aerialRayCount == 0);
-    CHECK(sanctum.enableCavernTorches);
+    CHECK(sanctum.indoorFill.has_value());
     ChessBattlefieldDefinition cave;
     cave.biomeArchetype = ChessBattlefieldBiomeArchetype::MountainCave;
     const auto winter = BattleAtmosphere::profileForBattlefield(cave, BiomeThemeOverride::SnowPeak, true);
@@ -652,8 +863,8 @@ TEST_CASE("Cloud shadows skip empty clipped ground regions", "[chess][atmosphere
     std::vector<int> indices;
     for (const float extent : {0.f, -1.f})
     {
-        BattleAtmosphere::appendCloudShadowGeometry({}, extent, 720, 100, 50, vertices, indices);
-        BattleAtmosphere::appendCloudShadowGeometry({}, 1280, extent, 100, 50, vertices, indices);
+        BattleAtmosphere::appendAmbientGeometry({}, extent, 720, 100, 50, vertices, indices);
+        BattleAtmosphere::appendAmbientGeometry({}, 1280, extent, 100, 50, vertices, indices);
     }
     CHECK(vertices.empty());
     CHECK(indices.empty());
@@ -661,19 +872,19 @@ TEST_CASE("Cloud shadows skip empty clipped ground regions", "[chess][atmosphere
 
 TEST_CASE("BattleAtmosphere wraps each effect continuously past 10 hours with no clock-reset jump", "[chess][atmosphere]")
 {
-    const auto profile = BattleAtmosphere::profileForBattlefield(23);
+    const auto profile = BattleAtmosphere::profileForBattlefield(24);
 
-    // Cloud shadow phase across 36,000 s (10 h) must advance smoothly by ~2.8 px over 0.2 s, never jumping by 760 px.
+    // Cloud shadow phase must advance at the configured speed across the ten-hour boundary.
     std::vector<SDL_Vertex> vA, vB;
     std::vector<int> iA, iB;
-    const auto layerA = BattleAtmosphere::cloudLayer(profile, 35999.9, 0.5f);
-    const auto layerB = BattleAtmosphere::cloudLayer(profile, 36000.1, 0.5f);
-    BattleAtmosphere::appendCloudShadowGeometry(layerA, 1280.0f, 720.0f, 100.0f, 50.0f, vA, iA);
-    BattleAtmosphere::appendCloudShadowGeometry(layerB, 1280.0f, 720.0f, 100.0f, 50.0f, vB, iB);
+    const auto layerA = BattleAtmosphere::ambientLayer(profile, 35999.9, 0.5f);
+    const auto layerB = BattleAtmosphere::ambientLayer(profile, 36000.1, 0.5f);
+    BattleAtmosphere::appendAmbientGeometry(layerA, 1280.0f, 720.0f, 100.0f, 50.0f, vA, iA);
+    BattleAtmosphere::appendAmbientGeometry(layerB, 1280.0f, 720.0f, 100.0f, 50.0f, vB, iB);
     REQUIRE_FALSE(vA.empty());
     REQUIRE_FALSE(vB.empty());
-    const float cloudDeltaX = (vA[0].tex_coord.x - vB[0].tex_coord.x) * BattleCloudLayer::width;
-    const float wrappedCloudDelta = std::fmod(cloudDeltaX + 920.0f + 460.0f, 920.0f) - 460.0f;
+    const float cloudDeltaX = (vA[0].tex_coord.x - vB[0].tex_coord.x) * BattleAmbientLayer::width;
+    const float wrappedCloudDelta = std::remainder(cloudDeltaX, BattleAmbientLayer::width);
     CHECK(std::abs(wrappedCloudDelta - (profile.cloudScrollX * 0.2f)) < 0.05f);
 
     // Weather particles must also move smoothly across 36,000 s without resetting.
@@ -694,66 +905,22 @@ TEST_CASE("BattleAtmosphere wraps each effect continuously past 10 hours with no
         CHECK(std::abs(dx) < 20.0f);
     }
 
-    // Aerial volumetric sunbeams must move smoothly across 36,000 s AND wrap strictly offscreen with zero pop-in.
-    vA.clear();
-    iA.clear();
-    vB.clear();
-    iB.clear();
-    BattleAtmosphere::appendAerialSunRayGeometry(profile, 1280.0f, 720.0f, 100.0f, 50.0f, 35999.9, vA, iA);
-    BattleAtmosphere::appendAerialSunRayGeometry(profile, 1280.0f, 720.0f, 100.0f, 50.0f, 36000.1, vB, iB);
-    REQUIRE(vA.size() == static_cast<std::size_t>(profile.aerialRayCount * 4));
-    REQUIRE(vB.size() == vA.size());
-    for (std::size_t r = 0; r < vA.size(); r += 4)
-    {
-        const float dx = vB[r].position.x - vA[r].position.x;
-        if (std::abs(dx) > 50.0f)
-        {
-            // Across a wrap transition, both pre-wrap (offscreen right) and post-wrap (offscreen left) quads stay invisible.
-            float minPrev = 1e9f;
-            float maxNext = -1e9f;
-            for (std::size_t k = 0; k < 4; ++k)
-            {
-                minPrev = std::min(minPrev, vA[r + k].position.x);
-                maxNext = std::max(maxNext, vB[r + k].position.x);
-            }
-            CHECK(minPrev >= 1280.0f);
-            CHECK(maxNext <= 0.0f);
-        }
-        else
-        {
-            CHECK(std::abs(dx) < 12.0f);
-        }
-    }
-    // Step explicitly across a full wrap cycle on 1280x720 and confirm every observed wrap jump happens strictly offscreen.
-    bool sawOffscreenWrap = false;
-    std::vector<SDL_Vertex> prevRays;
-    std::vector<int> rayIdx;
-    BattleAtmosphere::appendAerialSunRayGeometry(profile, 1280.0f, 720.0f, 0.0f, 0.0f, 0.0, prevRays, rayIdx);
-    for (int step = 1; step <= 260; ++step)
-    {
-        std::vector<SDL_Vertex> curRays;
-        rayIdx.clear();
-        BattleAtmosphere::appendAerialSunRayGeometry(profile, 1280.0f, 720.0f, 0.0f, 0.0f, static_cast<double>(step), curRays, rayIdx);
-        REQUIRE(curRays.size() == prevRays.size());
-        for (std::size_t r = 0; r < curRays.size(); r += 4)
-        {
-            if (curRays[r].position.x < prevRays[r].position.x - 500.0f)
-            {
-                sawOffscreenWrap = true;
-                float minPrev = 1e9f;
-                float maxCur = -1e9f;
-                for (std::size_t k = 0; k < 4; ++k)
-                {
-                    minPrev = std::min(minPrev, prevRays[r + k].position.x);
-                    maxCur = std::max(maxCur, curRays[r + k].position.x);
-                }
-                CHECK(minPrev >= 1280.0f);
-                CHECK(maxCur <= 0.0f);
-            }
-        }
-        prevRays = std::move(curRays);
-    }
-    CHECK(sawOffscreenWrap);
+    // Light can breathe at the ten-hour boundary, but canopy rays and their
+    // landings stay anchored in the world instead of drifting across the screen.
+    const std::array lights{BattleCastShadow{.gridX = 32, .gridY = 32, .canopy = true, .light = StageLight::Canopy}};
+    std::vector<BattleGroundQuad> poolsA, poolsB, shaftsA, shaftsB;
+    BattleAtmosphere::buildStageLights(lights, profile, 35999.9, poolsA, shaftsA);
+    BattleAtmosphere::buildStageLights(lights, profile, 36000.1, poolsB, shaftsB);
+    auto checkStable = [](const auto& before, const auto& after) {
+        REQUIRE(before.size() == 1);
+        REQUIRE(after.size() == 1);
+        CHECK(before.front().wx == after.front().wx);
+        CHECK(before.front().wy90 == after.front().wy90);
+        CHECK(before.front().color.a > 0);
+        CHECK(std::abs(before.front().color.a - after.front().color.a) < .01f);
+    };
+    checkStable(poolsA, poolsB);
+    checkStable(shaftsA, shaftsB);
 
     // Dynamic weather state: exact analytical windDisplacement derivative matches windGust, clouds couple to sunlight,
     // and MountainMistRain modulates rain streaks smoothly.
@@ -793,7 +960,7 @@ TEST_CASE("BattleAtmosphere wraps each effect continuously past 10 hours with no
     CHECK(shadowRgba[static_cast<std::size_t>(stripBase * 4 + 3)] > 240);
     CHECK(shadowRgba[static_cast<std::size_t>(stripTip * 4 + 3)] == 0);
     CHECK(BattleAtmosphere::generateCloudShadowRgba(profile).size()
-        == static_cast<std::size_t>(BattleAtmosphere::kCloudTextureSize * BattleAtmosphere::kCloudTextureSize * 4));
+        == static_cast<std::size_t>(BattleAtmosphere::kAmbientTextureSize * BattleAtmosphere::kAmbientTextureSize * 4));
     CHECK(BattleAtmosphere::generateSunShaftRgba().size()
         == static_cast<std::size_t>(BattleAtmosphere::kSunShaftTextureW * BattleAtmosphere::kSunShaftTextureH * 4));
     CHECK(BattleAtmosphere::generateWeatherAtlasRgba().size()
@@ -1909,7 +2076,7 @@ TEST_CASE("BattleAtmosphere non-stacking silhouette shadows, dynamic shadow tint
         caveDef.biomeArchetype = ChessBattlefieldBiomeArchetype::MountainCave;
         const auto caveProfile = BattleAtmosphere::profileForBattlefield(caveDef);
         CHECK(caveProfile.preset == BattleAtmospherePreset::TreasureCavern);
-        CHECK_FALSE(caveProfile.enableCloudShadows);
+        CHECK(caveProfile.indoorFill.has_value());
         CHECK(caveProfile.weather == BattleWeatherKind::CavernDust);
 
         ChessBattlefieldDefinition palaceDef;
@@ -1917,7 +2084,7 @@ TEST_CASE("BattleAtmosphere non-stacking silhouette shadows, dynamic shadow tint
         palaceDef.biomeArchetype = ChessBattlefieldBiomeArchetype::PalaceCourtyard;
         const auto palaceProfile = BattleAtmosphere::profileForBattlefield(palaceDef);
         CHECK(palaceProfile.preset == BattleAtmospherePreset::SunlitCourtyard);
-        CHECK(palaceProfile.enableCloudShadows);
+        CHECK_FALSE(palaceProfile.indoorFill.has_value());
 
         ChessBattlefieldDefinition autoCave;
         autoCave.id = 16;
@@ -2034,40 +2201,42 @@ TEST_CASE("Battle sun projects walls, sprite shadows and rays from one world dir
             }
         }
 
-        profile.sunShaftCount = profile.aerialRayCount = 1;
-        profile.sunShaftAlpha = profile.aerialRayAlpha = 32;
-        std::vector<BattleGroundQuad> shafts;
-        BattleAtmosphere::buildSunShaftQuads(profile, 0, shafts);
-        bool foundInterior = false;
-        for (const auto& q : shafts)
-        {
-            if (q.u[0] != q.u[1] || q.v[1] <= q.v[0]) continue;
-            const float dx = q.wx[1] - q.wx[0], dy = q.wy90[1] - q.wy90[0];
-            CHECK(dx * world.x + dy * world.y > 0);
-            CHECK(std::abs(dx * world.y - dy * world.x) < 0.003f);
-            foundInterior = true;
-        }
-        CHECK(foundInterior);
+        const std::array lights{BattleCastShadow{.gridX = 32, .gridY = 32, .canopy = true, .light = StageLight::Canopy}};
+        std::vector<BattleGroundQuad> pools, shafts;
+        BattleAtmosphere::buildStageLights(lights, profile, 0, pools, shafts);
+        REQUIRE(shafts.size() == 1);
+        const float height = shafts.front().topZ;
+        REQUIRE(height > 0);
+        const Pointf landing{64 * 36, 64 * 36, 0};
+        const Pointf crown = landing + light * (height / light.z);
+
         std::vector<SDL_Vertex> vertices;
         std::vector<int> indices;
-        BattleAtmosphere::appendAerialSunRayGeometry(profile, 800, 600, 0, 0, 0, vertices, indices);
+        BattleAtmosphere::appendClassicGroundQuads(shafts, landing.x, landing.y * .5f, 400, 300, 800, 600, vertices, indices);
         REQUIRE(vertices.size() == 4);
-        const float dx = vertices[2].position.x + vertices[3].position.x - vertices[0].position.x - vertices[1].position.x;
-        const float dy = vertices[2].position.y + vertices[3].position.y - vertices[0].position.y - vertices[1].position.y;
-        CHECK(std::abs(dx * (1 + classic.y) - dy * classic.x) < .002f);
-        CHECK(dx * classic.x + dy * (1 + classic.y) > 0);
+        const auto& a = vertices[0].position;
+        const auto& b = vertices[1].position;
+        CHECK(std::abs((a.x + b.x) * .5f - (400 - height * classic.x)) < .002f);
+        CHECK(std::abs((a.y + b.y) * .5f - (300 - height * (1 + classic.y))) < .002f);
 
-        const Pointf center{ 0, 0, 0 };
-        Camera camera({ 300, -500, 400 }, center, 800, 600, 60, 1);
+        // Perspective projection is not affine: compare the actual UV midpoints
+        // to the projected crown and landing, not the average of screen corners.
+        Camera camera(landing + Pointf{600, -1000, 800}, landing, 800, 600, 60, 1);
         vertices.clear();
         indices.clear();
-        BattleAtmosphere::appendAerialSunRayGeometry(profile, 800, 600, 0, 0, 0, vertices, indices, &camera);
-        REQUIRE(vertices.size() == 4);
-        const auto expected = camera.project(center - light * 50) - camera.project(center);
-        const float paperDx = vertices[2].position.x + vertices[3].position.x - vertices[0].position.x - vertices[1].position.x;
-        const float paperDy = vertices[2].position.y + vertices[3].position.y - vertices[0].position.y - vertices[1].position.y;
-        CHECK(std::abs(paperDx * expected.y - paperDy * expected.x) / std::hypot(expected.x, expected.y) < .002f);
-        CHECK(paperDx * expected.x + paperDy * expected.y > 0);
+        BattleAtmosphere::appendPaperGroundQuads(shafts, 0, camera.getNearPlane(), 800, 600,
+            [&](Pointf p) { return camera.getDepth(p); }, [&](Pointf p) { return camera.project(p); }, vertices, indices, 2);
+        auto checkMidpoint = [&](float v, Pointf worldPoint) {
+            const auto mid = std::ranges::find_if(vertices, [v](const auto& vertex) {
+                return vertex.tex_coord.x == .5f && vertex.tex_coord.y == v;
+            });
+            REQUIRE(mid != vertices.end());
+            const auto expected = camera.project(worldPoint);
+            CHECK(std::abs(mid->position.x - expected.x) < .002f);
+            CHECK(std::abs(mid->position.y - expected.y) < .002f);
+        };
+        checkMidpoint(0, crown);
+        checkMidpoint(1, landing);
     }
 }
 
@@ -2076,7 +2245,7 @@ TEST_CASE("Changing the active sun invalidates cached wall shadows", "[chess][at
     BattleAtmosphereRenderer renderer;
     BiomeKitScenePlan plan;
     plan.cells.resize(plan.kCellCount);
-    auto update = [&] { return renderer.updateCastShadows(&plan, { 20, 20 }, 4, 4); };
+    auto update = [&] { return renderer.updateCastShadows(plan, { 20, 20 }, 4, 4); };
     CHECK(update());
     CHECK_FALSE(update());
     renderer.setSunLight({ 45, 20 });
@@ -2349,6 +2518,8 @@ TEST_CASE("All atmosphere presets keep Classic 2D shadow projections well off ho
              BiomeThemeOverride::None,
              BiomeThemeOverride::SpringBamboo,
              BiomeThemeOverride::JiangnanRiverside,
+             BiomeThemeOverride::PeachValley,
+             BiomeThemeOverride::StarTerrace,
              BiomeThemeOverride::SongshanAutumn,
              BiomeThemeOverride::SnowPeak,
              BiomeThemeOverride::PalaceFinale,

@@ -51,13 +51,12 @@ void placeGroundDecal(
     plan.at(cell.x, cell.y).groundSecondaryOverlay = sprite;
 }
 
-// Match SubMap 53's exact Go-table sprite anchor geometry:
-// kSuXinghe sits at hostPos = (hx, hy) facing left onto kStoneGoTable anchored at (hx - 1, hy + 1),
-// while (hx, hy + 1) and (hx - 1, hy) hold carved stone guest stools around the board.
-void placeHostGoCamp(BiomeKitScenePlan& plan, Point hostPos)
+// Match SubMap 53's stone table and stools.
+void placeHostGoCamp(BiomeKitScenePlan& plan, const ChessHubSceneLayout& layout)
 {
+    const auto hostPos = layout.hostPos;
     placeProp(plan, hostPos, { BiomeKitPack::MountainSect, SectKitSprite::kSuXinghe }, true);
-    placeProp(plan, { hostPos.x - 1, hostPos.y + 1 }, { BiomeKitPack::MountainSect, SectKitSprite::kStoneGoTable }, true);
+    placeProp(plan, layout.goTablePos(), { BiomeKitPack::MountainSect, SectKitSprite::kStoneGoTable }, true);
     placeProp(plan, { hostPos.x, hostPos.y + 1 }, { BiomeKitPack::MountainSect, SectKitSprite::kStoneStool }, true);
     placeProp(plan, { hostPos.x - 1, hostPos.y }, { BiomeKitPack::MountainSect, SectKitSprite::kStoneStool }, true);
 }
@@ -201,82 +200,52 @@ void scatterPerimeterGrove(
     }
 }
 
-const std::array<ChessHubSceneLayout, 6> kHubLayouts{{
+ChessHubSceneLayout courtyardLayout(ChessStageThemeId theme, int minY = 25, int maxY = 37)
+{
+    const auto& info = chessStageThemeInfo(theme);
+    return {
+        .submapId = info.hubSubMapId,
+        .theme = theme,
+        .name = info.venueName,
+        .spawnPos = { 31, 33 },
+        .hostPos = { 32, 30 },
+        .rewardAnchor = { 35, 29 },
+        .milestoneLeftAnchor = theme == ChessStageThemeId::PeachValley ? Point{29, 34} : Point{27, 34},
+        .milestoneRightAnchor = { 36, 34 },
+        .walkableMin = { 26, minY },
+        .walkableMax = { 38, maxY },
+    };
+}
+
+const std::array<ChessHubSceneLayout, 8> kHubLayouts{{
     {
         .submapId = 53,
         .theme = ChessStageThemeId::LeiguSpring,
         .name = "擂鼓竹廬",
         .spawnPos = { 21, 54 },
         .hostPos = { 16, 28 },
-        .rewardAnchor = { 19, 29 },
-        .milestoneLeftAnchor = { 14, 31 },
+        .rewardAnchor = { 19, 27 },
+        .milestoneLeftAnchor = { 14, 33 },
         .milestoneRightAnchor = { 20, 31 },
         .walkableMin = { 1, 1 },
         .walkableMax = { 62, 62 },
     },
-    {
-        .submapId = 1001,
-        .theme = ChessStageThemeId::JiangnanRiverside,
-        .name = "蘆灣渡口",
-        .spawnPos = { 31, 33 },
-        .hostPos = { 32, 30 },
-        .rewardAnchor = { 36, 31 },
-        .milestoneLeftAnchor = { 27, 34 },
-        .milestoneRightAnchor = { 36, 34 },
-        .walkableMin = { 26, 25 },
-        .walkableMax = { 38, 37 },
-    },
-    {
-        .submapId = 1002,
-        .theme = ChessStageThemeId::SongshanAutumn,
-        .name = "古剎石庭",
-        .spawnPos = { 31, 33 },
-        .hostPos = { 32, 30 },
-        .rewardAnchor = { 36, 31 },
-        .milestoneLeftAnchor = { 27, 34 },
-        .milestoneRightAnchor = { 36, 34 },
-        .walkableMin = { 26, 25 },
-        .walkableMax = { 38, 37 },
-    },
-    {
-        .submapId = 1003,
-        .theme = ChessStageThemeId::SnowPeak,
-        .name = "孤峰雪驛",
-        .spawnPos = { 31, 33 },
-        .hostPos = { 32, 30 },
-        .rewardAnchor = { 36, 31 },
-        .milestoneLeftAnchor = { 27, 34 },
-        .milestoneRightAnchor = { 36, 34 },
-        .walkableMin = { 26, 26 },
-        .walkableMax = { 38, 37 },
-    },
-    {
-        .submapId = 1004,
-        .theme = ChessStageThemeId::PalaceFinale,
-        .name = "紫禁金台",
-        .spawnPos = { 31, 33 },
-        .hostPos = { 32, 30 },
-        .rewardAnchor = { 36, 31 },
-        .milestoneLeftAnchor = { 27, 34 },
-        .milestoneRightAnchor = { 36, 34 },
-        .walkableMin = { 26, 25 },
-        .walkableMax = { 38, 38 },
-    },
-    {
-        .submapId = 1005,
-        .theme = ChessStageThemeId::SanctumGauntlet,
-        .name = "幽谷聖堂",
-        .spawnPos = { 31, 33 },
-        .hostPos = { 32, 30 },
-        .rewardAnchor = { 36, 31 },
-        .milestoneLeftAnchor = { 27, 34 },
-        .milestoneRightAnchor = { 36, 34 },
-        .walkableMin = { 26, 25 },
-        .walkableMax = { 38, 43 },
-    },
+    courtyardLayout(ChessStageThemeId::JiangnanRiverside),
+    courtyardLayout(ChessStageThemeId::SongshanAutumn),
+    courtyardLayout(ChessStageThemeId::SnowPeak, 26),
+    courtyardLayout(ChessStageThemeId::PalaceFinale, 25, 38),
+    courtyardLayout(ChessStageThemeId::SanctumGauntlet, 25, 43),
+    courtyardLayout(ChessStageThemeId::PeachValley),
+    courtyardLayout(ChessStageThemeId::StarTerrace),
 }};
 
 }    // namespace
+
+bool ChessHubSceneLayout::isGoTarget(Point tile) const
+{
+    const auto table = goTablePos();
+    return (tile.x == hostPos.x && tile.y == hostPos.y) || (tile.x == table.x && tile.y == table.y);
+}
 
 bool isChessHubSubMap(int submapId)
 {
@@ -399,9 +368,9 @@ BiomeKitScenePlan buildCustomChessHubPlan(int submapId)
             placeProp(plan, pt, { BiomeKitPack::SharedNature, NatureKitSprite::kWildflowers }, false);
         }
 
-        // Symmetrical lakeside & entrance lanterns strictly inside the fence perimeter.
-        placeProp(plan, { 29, 27 }, { BiomeKitPack::PalaceEstate, PalaceKitSprite::kLantern }, true);
-        placeProp(plan, { 35, 27 }, { BiomeKitPack::PalaceEstate, PalaceKitSprite::kLantern }, true);
+        // Widen the lakeside pair so the left lantern doesn't line up with the seated host's head.
+        placeProp(plan, { 28, 27 }, { BiomeKitPack::PalaceEstate, PalaceKitSprite::kLantern }, true);
+        placeProp(plan, { 36, 27 }, { BiomeKitPack::PalaceEstate, PalaceKitSprite::kLantern }, true);
         placeProp(plan, { 29, 37 }, { BiomeKitPack::PalaceEstate, PalaceKitSprite::kLantern }, true);
         placeProp(plan, { 35, 37 }, { BiomeKitPack::PalaceEstate, PalaceKitSprite::kLantern }, true);
 
@@ -413,7 +382,57 @@ BiomeKitScenePlan buildCustomChessHubPlan(int submapId)
             { BiomeKitPack::SharedNature, NatureKitSprite::kTreeCypress },
         }};
         scatterPerimeterGrove(plan, 25, 26, 39, 38, kRiverTrees, 28);
-        placeHostGoCamp(plan, layout->hostPos);
+        break;
+    }
+    case ChessStageThemeId::PeachValley:
+    {
+        using namespace ChessHubKitSprite;
+        constexpr auto pack = BiomeKitPack::ChessHubs;
+        fillRectGround(plan, 0, 0, kGrid - 1, kGrid - 1, BiomeKitPack::SharedNature, NatureKitSprite::kGroundGrassBase);
+        // An octagonal clearing with a narrow west path through the garden wall.
+        for (int row = -5; row <= 5; ++row)
+        {
+            const int width = 5 - std::max(0, std::abs(row) - 2);
+            fillRectGround(plan, 32 - width, 31 + row, 32 + width, 31 + row, pack, kPeachPaving);
+        }
+        fillRectGround(plan, 0, 29, 28, 31, pack, kPeachPaving);
+        fillRectGround(plan, 31, 36, 33, kGrid - 1, pack, kPeachPaving);
+        buildAutotiledWallRing(plan, 25, 24, 39, 38, 30, 34, BiomeKitPack::MountainSect, SectKitSprite::kWhiteWallBase);
+        // Reserve all three wall cells; the gate is a single silhouette, not three slices.
+        for (int y = 29; y <= 31; ++y) plan.at(25, y).foregroundPrimary = {};
+        placeProp(plan, {25, 30}, {pack, kMoonGate});
+        for (Point pt : std::array<Point, 4>{{{26, 28}, {26, 32}, {30, 38}, {34, 38}}})
+            placeProp(plan, pt, {pack, kGardenLamp});
+        for (Point pt : std::array<Point, 4>{{{27, 26}, {34, 25}, {38, 27}, {27, 37}}})
+            placeProp(plan, pt, {pack, pt.x == 38 ? kPalePeachTree : kPeachTree});
+        static constexpr std::array<BiomeKitSpriteRef, 4> grove{{{pack, kPeachTree}, {pack, kPalePeachTree},
+            {BiomeKitPack::SharedNature, NatureKitSprite::kTreeCypress}, {pack, kPeachTree}}};
+        scatterPerimeterGrove(plan, 25, 24, 39, 38, grove);
+        break;
+    }
+    case ChessStageThemeId::StarTerrace:
+    {
+        using namespace ChessHubKitSprite;
+        constexpr auto pack = BiomeKitPack::ChessHubs;
+        fillRectGround(plan, 0, 0, kGrid - 1, kGrid - 1, BiomeKitPack::MountainCave, CaveKitSprite::kGroundCaveFloorBase);
+        fillRectGround(plan, 25, 24, 39, 38, pack, kStarPaving);
+        fillRectGround(plan, 30, 39, 34, kGrid - 1, pack, kStarPaving);
+        for (int y = 0; y < 8; ++y)
+            for (int x = 0; x < 8; ++x)
+                plan.at(28 + x, 28 + y).ground = {pack, kStarChart + y * 8 + x};
+        applyPalaceTerraceCurb(plan, 25, 24, 39, 38);
+        buildAutotiledWallRing(plan, 25, 24, 39, 38, 30, 34, BiomeKitPack::PalaceEstate, PalaceKitSprite::kBalustradeBase);
+        // The armillary occupies the north-west 2x2 plinth. Sort the uncut sculpture at its front corner.
+        for (int y : {26, 27})
+            for (int x : {27, 28}) plan.at(x, y).occupied = true;
+        placeProp(plan, {28, 27}, {pack, kArmillary});
+        for (Point pt : std::array<Point, 2>{{{27, 30}, {31, 26}}})
+            placeProp(plan, pt, {pack, kStarPillar});
+        for (Point pt : std::array<Point, 2>{{{30, 38}, {34, 38}}})
+            placeProp(plan, pt, {pack, kStarLamp});
+        static constexpr std::array<BiomeKitSpriteRef, 2> grove{{{pack, kMoonPine},
+            {BiomeKitPack::SharedNature, NatureKitSprite::kTaihuRock}}};
+        scatterPerimeterGrove(plan, 25, 24, 39, 38, grove);
         break;
     }
     case ChessStageThemeId::SongshanAutumn:
@@ -445,7 +464,6 @@ BiomeKitScenePlan buildCustomChessHubPlan(int submapId)
             { BiomeKitPack::SharedNature, NatureKitSprite::kTreeMaple },
         }};
         scatterPerimeterGrove(plan, 25, 24, 39, 38, kAutumnTrees);
-        placeHostGoCamp(plan, layout->hostPos);
         break;
     }
     case ChessStageThemeId::SnowPeak:
@@ -473,7 +491,6 @@ BiomeKitScenePlan buildCustomChessHubPlan(int submapId)
             { BiomeKitPack::SnowMountain, SnowKitSprite::kBoulderLarge },
         }};
         scatterPerimeterGrove(plan, 25, 25, 39, 38, kSnowForest);
-        placeHostGoCamp(plan, layout->hostPos);
         break;
     }
     case ChessStageThemeId::PalaceFinale:
@@ -506,7 +523,6 @@ BiomeKitScenePlan buildCustomChessHubPlan(int submapId)
                     : BiomeKitSpriteRef{ BiomeKitPack::PalaceEstate, PalaceKitSprite::kPineDwarf },
                 true);
         }
-        placeHostGoCamp(plan, layout->hostPos);
         break;
     }
     case ChessStageThemeId::SanctumGauntlet:
@@ -537,13 +553,16 @@ BiomeKitScenePlan buildCustomChessHubPlan(int submapId)
         placeProp(plan, { 35, 27 }, { BiomeKitPack::PalaceEstate, PalaceKitSprite::kBrazier }, true);
         placeProp(plan, { 29, 35 }, { BiomeKitPack::PalaceEstate, PalaceKitSprite::kBrazier }, true);
         placeProp(plan, { 35, 35 }, { BiomeKitPack::PalaceEstate, PalaceKitSprite::kBrazier }, true);
-        placeHostGoCamp(plan, layout->hostPos);
         break;
     }
     case ChessStageThemeId::LeiguSpring:
         break;
     }
 
+    placeHostGoCamp(plan, *layout);
+    // Rewards can change without leaving the scene. Preload their packs along with the courtyard.
+    addRequiredPack(plan.requiredPacks, BiomeKitPack::ChessHubs);
+    addRequiredPack(plan.requiredPacks, BiomeKitPack::PalaceEstate);
     return plan;
 }
 
@@ -579,14 +598,14 @@ void applyChessHubOverlays(
         }
     }
 
-    // Bespoke outdoor wuxia reward stations (never indoor furniture).
+    // Keep a quiet, closed equipment chest distinct from the open divine shop display.
     if (hasDivineShop)
     {
         placeProp(plan, layout->rewardAnchor, { BiomeKitPack::ChessHubs, ChessHubKitSprite::kDivineStall }, true);
     }
     else if (hasEquipment)
     {
-        placeProp(plan, layout->rewardAnchor, { BiomeKitPack::ChessHubs, ChessHubKitSprite::kForgeAnvil }, true);
+        placeProp(plan, layout->rewardAnchor, { BiomeKitPack::PalaceEstate, PalaceKitSprite::kChest });
     }
     else if (hasNeigong)
     {

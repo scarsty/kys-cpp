@@ -16,8 +16,6 @@
 #include <span>
 #include <vector>
 
-class Camera;
-
 namespace KysChess
 {
 
@@ -30,7 +28,11 @@ enum class BattleAtmospherePreset : std::uint8_t
     TempleHall,
     MistyMountainRain,
     SunsetRidge,
+    PalaceFinale,
     BambooHermitage,
+    PeachValley,
+    StarTerrace,
+    SanctumGorge,
 };
 
 enum class BattleWeatherKind : std::uint8_t
@@ -82,18 +84,17 @@ struct BattleAtmosphereProfile
     std::uint8_t treeShadowAlpha = 104;
     std::uint8_t propShadowAlpha = 88;
 
-    bool enableCloudShadows = true;
+    std::optional<Color> indoorFill;
     SDL_Color cloudSunColor{ 255, 253, 246, 255 };
     SDL_Color cloudShadeColor{ 188, 198, 218, 255 };
+    float cloudStrength = 0.55f;
     float cloudScrollX = 16.0f;
     float cloudScrollY = 7.0f;
 
-    bool enableCavernTorches = false;
+    // Warm fixture spill is stronger under a cool or low ambient key.
+    std::uint8_t lampAlpha = 32;
     SDL_Color sunShaftColor{ 255, 242, 208, 255 };
     std::uint8_t sunShaftAlpha = 24;
-    int sunShaftCount = 3;
-    std::uint8_t aerialRayAlpha = 26;
-    int aerialRayCount = 4;
 
     bool enableDynamicWeatherCycle = true;
     int particleCount = 20;
@@ -110,6 +111,8 @@ enum class BattleShadowLayout : std::uint8_t
     ClassicIsometric,
     Paper25D,
 };
+
+enum class StageLight : std::uint8_t { None, Canopy, Lantern, Starlight, PalaceLamp, Hearth, Lattice, Vent };
 
 struct BattleCastShadow
 {
@@ -133,6 +136,7 @@ struct BattleCastShadow
     float tipScale0 = 1.0f;
     float tipScale1 = 1.0f;
     bool canopy{};
+    StageLight light{};
 };
 
 // A coarse, world-anchored receiver mask. Only architecture and tree canopies
@@ -147,13 +151,15 @@ private:
     std::vector<float> coverage_;
 };
 
-// The Classic ground, projected Paper terrain and sprite anchors all use the same cloud phase.
-struct BattleCloudLayer
+// One full map in Classic pixels. Cloud shadows travel outside; the indoor
+// exposure field stays fixed to the floor plan. Both cameras sample this space.
+struct BattleAmbientLayer
 {
-    static constexpr float width = 920.0f;
-    static constexpr float height = 540.0f;
+    static constexpr float width = BiomeKitScenePlan::kGridSize * 72.f;
+    static constexpr float height = width * .5f;
     SDL_FPoint scroll{};
     SDL_FColor tint{1, 1, 1, 1};
+    bool repeat = true;
     SDL_FColor sample(std::span<const std::uint8_t> rgba, Pointf world, float opacity = 1.0f) const;
 };
 
@@ -166,6 +172,7 @@ struct BattleGroundQuad
     std::array<float, 4> v{};
     SDL_FColor color{};
     float topAlphaScale = 1.0f;
+    float topZ{}; // A canopy shaft rises from its footprint. Ordinary ground quads stay flat.
 };
 
 // Classic 2D sprite caster projected as a real sheared ground silhouette into the non-stacking shadow buffer.
@@ -465,7 +472,7 @@ public:
     static constexpr int kShadowTextureW = 128;
     static constexpr int kShadowTextureH = 64;
     static constexpr int kShadowTextureSize = 64;
-    static constexpr int kCloudTextureSize = 256;
+    static constexpr int kAmbientTextureSize = 256;
     static constexpr int kSunShaftTextureW = 64;
     static constexpr int kSunShaftTextureH = 256;
     static constexpr int kWeatherAtlasGlyphs = 5;
@@ -527,7 +534,8 @@ public:
         float sunlightFactor);
     static float silhouetteOpacity(BiomeKitSpriteRef ref, const BattleAtmosphereProfile& profile);
     static Color applySpriteLight(Color base, SDL_FColor cloud, float shade, SDL_Color shadowTint);
-    static BattleCloudLayer cloudLayer(const BattleAtmosphereProfile& profile, double timeSeconds, float cover);
+    static Color caveRockLight(Color base, float warmth);
+    static BattleAmbientLayer ambientLayer(const BattleAtmosphereProfile& profile, double timeSeconds, float cover);
 
     // Scans the visible grid once per camera cell / viewport change and collects directional ground cast shadows.
     static void buildCastShadows(
@@ -548,7 +556,7 @@ public:
         const BattleAtmosphereProfile& profile,
         std::vector<BattleGroundQuad>& outQuads,
         float shadowIntensityScale = 1.0f,
-        bool wallStripsOnly = false,
+        bool useSilhouettes = false,
         bool maskMode = false);
 
     // Builds a Classic 2D silhouette caster anchored to the sprite's solid ground footprint and isometric baseline.
@@ -600,15 +608,13 @@ public:
         float texH,
         BattleGroundQuad& outQuad);
 
-    static void buildCavernTorchQuads(
-        const BiomeKitScenePlan* plan,
-        double timeSeconds,
-        std::vector<BattleGroundQuad>& outQuads);
+    static StageLight fixtureLight(BiomeKitSpriteRef ref);
+    static Pointf beaconAnchor(const BiomeKitCellLayers& support, Point spill, BattleShadowLayout layout);
+    static void appendBeaconPools(const BiomeKitScenePlan& plan, BattleShadowLayout layout,
+        const BattleAtmosphereProfile& profile, double timeSeconds, std::vector<BattleGroundQuad>& pools);
 
-    static void buildSunShaftQuads(
-        const BattleAtmosphereProfile& profile,
-        double timeSeconds,
-        std::vector<BattleGroundQuad>& outQuads);
+    static void buildStageLights(std::span<const BattleCastShadow> casters, const BattleAtmosphereProfile& profile,
+        double timeSeconds, std::vector<BattleGroundQuad>& pools, std::vector<BattleGroundQuad>& shafts);
 
     static void appendClassicGroundQuads(
         std::span<const BattleGroundQuad> quads,
@@ -648,7 +654,7 @@ public:
             float maxDepth = -1e30f;
             for (std::size_t k = 0; k < 4; ++k)
             {
-                corners[k] = { q.wx[k], q.wy90[k], groundZ };
+                corners[k] = { q.wx[k], q.wy90[k], groundZ + (k < 2 ? q.topZ : 0.f) };
                 const float d = depthOfPoint(corners[k]);
                 boundary[k] = {corners[k], q.u[k], q.v[k], d};
                 minDepth = std::min(minDepth, d);
@@ -688,7 +694,7 @@ public:
                 const Pointf wp{
                     corners[0].x * w00 + corners[1].x * w10 + corners[2].x * w11 + corners[3].x * w01,
                     corners[0].y * w00 + corners[1].y * w10 + corners[2].y * w11 + corners[3].y * w01,
-                    groundZ,
+                    groundZ + q.topZ * (1.0f - t),
                 };
                 return {
                     wp,
@@ -772,25 +778,14 @@ public:
         }
     }
 
-    static void appendCloudShadowGeometry(
-        const BattleCloudLayer& layer,
+    static void appendAmbientGeometry(
+        const BattleAmbientLayer& layer,
         float viewW,
         float viewH,
         float worldOriginX,
         float worldOriginY,
         std::vector<SDL_Vertex>& vertices,
         std::vector<int>& indices);
-
-    static void appendAerialSunRayGeometry(
-        const BattleAtmosphereProfile& profile,
-        float viewW,
-        float viewH,
-        float worldOriginX,
-        float worldOriginY,
-        double timeSeconds,
-        std::vector<SDL_Vertex>& vertices,
-        std::vector<int>& indices,
-        const Camera* camera = nullptr);
 
     static void appendWeatherParticleGeometry(
         const BattleAtmosphereProfile& profile,
@@ -805,6 +800,7 @@ public:
     // One-time procedural RGBA8888 texture generators (zero external asset weight).
     static std::vector<std::uint8_t> generateSoftShadowRgba();
     static std::vector<std::uint8_t> generateCloudShadowRgba(const BattleAtmosphereProfile& profile);
+    static std::vector<std::uint8_t> generateRoomLightRgba(const BiomeKitScenePlan& plan, Color fill, bool cavern);
     static std::vector<std::uint8_t> generateSunShaftRgba();
     static std::vector<std::uint8_t> generateWeatherAtlasRgba();
 };

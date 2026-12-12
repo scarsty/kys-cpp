@@ -79,6 +79,11 @@
       "sources": {
         "hub_stations_2x2": "../asset-sources/biome-kits/chess_hubs/hub_stations_2x2.jpg",
         "hub_landmarks_2x2": "../asset-sources/biome-kits/chess_hubs/hub_landmarks_2x2.jpg",
+        "peach_valley": "../asset-sources/biome-kits/chess_hubs/peach_valley.png",
+        "peach_paving": "../asset-sources/biome-kits/chess_hubs/peach_paving.png",
+        "star_terrace": "../asset-sources/biome-kits/chess_hubs/star_terrace.png",
+        "star_paving": "../asset-sources/biome-kits/chess_hubs/star_paving.png",
+        "star_inlay": "../asset-sources/biome-kits/chess_hubs/star_inlay.png",
         "water": "../asset-sources/biome-kits/riverside/river_water.png",
         "bank_earth": "../asset-sources/biome-kits/shared_nature/ground_semi_realistic_earth.jpg",
         "bank_grass": "../asset-sources/biome-kits/shared_nature/ground_semi_realistic_grass.jpg"

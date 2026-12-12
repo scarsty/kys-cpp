@@ -23,6 +23,11 @@ struct ChessHubSceneLayout
     Point milestoneRightAnchor{};
     Point walkableMin{};
     Point walkableMax{};
+
+    Point goTablePos() const { return hostPos + Point{-1, 1}; }
+    // One step from the table, the player's sleeve covers the stones. Stand across the board instead.
+    Point goGuestPos() const { return goTablePos() + Point{0, 2}; }
+    bool isGoTarget(Point tile) const;
 };
 
 bool isChessHubSubMap(int submapId);

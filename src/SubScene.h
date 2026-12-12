@@ -14,6 +14,7 @@
 namespace KysChess
 {
 class ChessMod;
+struct ChessHubSceneLayout;
 }
 
 class SubScene final : public Scene
@@ -63,8 +64,9 @@ private:
     std::optional<UiPoint> last_motion_pointer_;
 
     void setID(int id);
-    Point resolvePointerTile(UiPoint uiPosition, int refX, int refY) const;
+    Point resolvePointerTile(UiPoint uiPosition, int refX, int refY);
     void updateHoverCursor(UiPoint uiPosition);
+    void approachGoTable(const KysChess::ChessHubSceneLayout& hub);
     void syncChessHubScene(bool allowReposition = true);
     void drawBackground() override;
     PointerResult onPointerEvent(const PointerEvent& event) override;

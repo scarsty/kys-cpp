@@ -403,6 +403,13 @@ inline float paperFloatingTextAnchorZ()
     return 80.0f;
 }
 
+// Inverse of the renderer's isometric building sweep, for attachments on sparse supports.
+inline bool inBuildingRegion(Point cell, Point center, int halfWidth, int minSum, int maxSum)
+{
+    const int sum = cell.x - center.x + cell.y - center.y;
+    return sum >= minSum && sum <= maxSum && std::abs(cell.x - center.x - sum / 2) <= halfWidth;
+}
+
 inline bool isBiomeKitCaveRock(const KysChess::BiomeKitCellLayers& cell)
 {
     return cell.foregroundPrimary.pack == KysChess::BiomeKitPack::MountainCave

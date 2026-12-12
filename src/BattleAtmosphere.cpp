@@ -1,5 +1,4 @@
 #include "BattleAtmosphere.h"
-#include "Camera.h"
 #include "BattleSceneRenderMath.h"
 #include "ChessBattleMapCatalog.h"
 
@@ -19,6 +18,8 @@ constexpr float kPi = 3.14159265358979323846f;
 constexpr float kTileWF = 36.0f;
 constexpr int kGrid = BiomeKitScenePlan::kGridSize;
 constexpr float kGridF = static_cast<float>(kGrid);
+constexpr float kPropShadowHeight = 11.f;
+constexpr float kCanopyHeight = 124.f;
 constexpr int kShadeSamples = 4;
 constexpr int kShadeStride = kGrid * kShadeSamples + 1;
 
@@ -114,7 +115,9 @@ ShadowCasterKind classifyShadowCaster(BiomeKitSpriteRef ref)
         }
         return ShadowCasterKind::None;
     case BiomeKitPack::ChessHubs:
-        return (ref.spriteId >= 0 && ref.spriteId <= ChessHubKitSprite::kSanctumAltar)
+        if (ref.spriteId == ChessHubKitSprite::kPeachTree || ref.spriteId == ChessHubKitSprite::kPalePeachTree
+            || ref.spriteId == ChessHubKitSprite::kMoonPine) return ShadowCasterKind::Tree;
+        return (ref.spriteId >= 0 && ref.spriteId <= ChessHubKitSprite::kStarLamp)
             ? ShadowCasterKind::Prop
             : ShadowCasterKind::None;
     case BiomeKitPack::Riverside:
@@ -140,6 +143,37 @@ bool isWallOrSolidRock(BiomeKitSpriteRef ref)
     }
     const auto kind = classifyShadowCaster(ref);
     return kind == ShadowCasterKind::TallWall || kind == ShadowCasterKind::LowWall;
+}
+
+// Only tall, open crowns admit distinct patches of sunlight. Conifers and
+// small bamboo bushes still cast shade but never create a light source.
+bool filtersSunlight(BiomeKitSpriteRef ref)
+{
+    using enum BiomeKitPack;
+    if (ref.pack == ChessHubs) return ref.spriteId == ChessHubKitSprite::kPeachTree;
+    if (ref.pack == SharedNature) return ref.spriteId == NatureKitSprite::kTreeBamboo
+        || ref.spriteId == NatureKitSprite::kTreeBambooArch || ref.spriteId == NatureKitSprite::kTreeBambooArchFlip
+        || ref.spriteId == NatureKitSprite::kTreeMaple;
+    return ref.pack == MountainSect && (ref.spriteId == SectKitSprite::kTreeGinkgo
+        || ref.spriteId == SectKitSprite::kTreeBroadleaf);
+}
+
+StageLight windowOverCarpet(const BiomeKitScenePlan& plan, int x, int y)
+{
+    const auto side = plan.at(x, y).paperWallSide;
+    const bool lattice = side == BiomeKitSpriteRef{BiomeKitPack::PalaceEstate, PalaceKitSprite::kPaperIntWallSide};
+    if (!lattice && side != BiomeKitSpriteRef{BiomeKitPack::MountainSect, SectKitSprite::kPaperStoneHallWallSide})
+        return StageLight::None;
+    // A single row of furniture can stand between the window and the rug.
+    for (int i = 1; i <= 2 && x + i < kGrid; ++i)
+    {
+        const auto& cell = plan.at(x + i, y);
+        if (cell.paperWallHeight > 0 || !cell.ground.valid()) break;
+        if (cell.ground.pack == BiomeKitPack::PalaceEstate && cell.ground.spriteId >= PalaceKitSprite::kGroundCarpetBase
+            && cell.ground.spriteId < PalaceKitSprite::kGroundCarpetBorderBase + 15)
+            return lattice ? StageLight::Lattice : StageLight::Vent;
+    }
+    return StageLight::None;
 }
 
 float hash01(std::uint32_t v)
@@ -341,6 +375,23 @@ void pushClampedGridQuad(
     outQuads.push_back(q);
 }
 
+// A wall-mounted light reaches only the open half-plane in front of its support.
+// A freestanding light or open bridge rail has no such occluder.
+bool appendLightPool(std::vector<BattleGroundQuad>& pools, float x, float y, float r,
+    float elevation, SDL_FColor color, Point wallNormal = {})
+{
+    constexpr float midU = (kRadialU0 + kRadialU1) * .5f;
+    const auto first = pools.size();
+    pushClampedGridQuad(pools,
+        wallNormal.x > 0 ? x : x-r, wallNormal.x < 0 ? x : x+r,
+        wallNormal.y > 0 ? y : y-r, wallNormal.y < 0 ? y : y+r,
+        wallNormal.x > 0 ? midU : kRadialU0, wallNormal.x < 0 ? midU : kRadialU1,
+        wallNormal.y > 0 ? .5f : 0.f, wallNormal.y < 0 ? .5f : 1.f, color);
+    if (pools.size() == first) return false;
+    for (float& py : pools.back().wy90) py -= 2 * elevation;
+    return true;
+}
+
 struct GridClipVertex
 {
     float gx{};
@@ -429,31 +480,6 @@ void appendClippedGridQuad(std::array<GridClipVertex, 8> polyA, SDL_FColor col, 
     }
 }
 
-bool hasWalkableCavernFloorNear(const BiomeKitScenePlan* plan, int cx, int cy)
-{
-    if (!plan)
-    {
-        return true;
-    }
-    for (int dy = -2; dy <= 2; ++dy)
-    {
-        for (int dx = -2; dx <= 2; ++dx)
-        {
-            const int x = cx + dx;
-            const int y = cy + dy;
-            if (x >= 0 && x < kGrid && y >= 0 && y < kGrid)
-            {
-                const auto& cell = plan->at(x, y);
-                if (!cell.occupied && cell.ground.valid())
-                {
-                    return true;
-                }
-            }
-        }
-    }
-    return false;
-}
-
 }    // namespace
 
 BattleSunLight::BattleSunLight(float azimuthDegrees, float elevationDegrees)
@@ -491,285 +517,249 @@ std::array<int, 3> BattleSunLight::directionKey() const
     return { quantize(direction_.x), quantize(direction_.y), quantize(direction_.z) };
 }
 
-BattleAtmosphereProfile applyThemeAtmosphere(
-    BattleAtmosphereProfile p,
-    BiomeThemeOverride theme,
-    bool milestone)
+namespace
 {
-    // A seasonal skin must not put open sky, snow or rain inside a cave.
-    if (p.preset == BattleAtmospherePreset::TreasureCavern && theme != BiomeThemeOverride::SanctumGauntlet)
-        return p;
+
+BattleAtmospherePreset stagePreset(BiomeThemeOverride theme, BattleAtmospherePreset base)
+{
+    using enum BattleAtmospherePreset;
+    if (base == TreasureCavern) return base;
     switch (theme)
     {
-    case BiomeThemeOverride::SpringBamboo:
-        p.sun = { 215.0f, 44.0f };
-        p.preset = BattleAtmospherePreset::BambooHermitage;
+    case BiomeThemeOverride::SpringBamboo: return BambooHermitage;
+    case BiomeThemeOverride::JiangnanRiverside: return MistyMountainRain;
+    case BiomeThemeOverride::SongshanAutumn: return SunsetRidge;
+    case BiomeThemeOverride::SnowPeak: return SnowMountain;
+    case BiomeThemeOverride::PalaceFinale: return PalaceFinale;
+    case BiomeThemeOverride::SanctumGauntlet: return SanctumGorge;
+    case BiomeThemeOverride::PeachValley: return PeachValley;
+    case BiomeThemeOverride::StarTerrace: return StarTerrace;
+    case BiomeThemeOverride::None: return base;
+    }
+    return base;
+}
+
+BattleAtmosphereProfile stageProfile(BattleAtmospherePreset preset, bool milestone, bool hall)
+{
+    using enum BattleAtmospherePreset;
+    BattleAtmosphereProfile p;
+    p.preset = preset;
+    p.tallWallShadowAlpha = 144;
+    p.lowWallShadowAlpha = 102;
+    p.treeShadowAlpha = 136;
+    p.propShadowAlpha = 114;
+    p.cloudStrength = .82f;
+    Color room{205, 195, 196, 255};
+    switch (preset)
+    {
+    case BambooHermitage:
+        p.sun = {215, 44};
         p.weather = BattleWeatherKind::ForestLeaves;
-        p.cloudSunColor = { 255, 253, 244, 255 };
-        p.cloudShadeColor = { 186, 204, 214, 255 };
-        p.sunShaftColor = { 252, 246, 206, 255 };
+        p.castShadowColor = {12, 39, 50, 255};
+        p.cloudSunColor = {251, 255, 218, 255};
+        p.cloudShadeColor = {139, 192, 182, 255};
+        p.cloudScrollX = 14;
+        p.cloudScrollY = 6;
+        p.sunShaftColor = {252, 248, 173, 255};
+        p.sunShaftAlpha = 54;
         p.particleCount = 24;
+        room = {205, 218, 198, 255};
         break;
-    case BiomeThemeOverride::JiangnanRiverside:
-        p.sun = { 213.0f, 40.0f };
-        p.preset = BattleAtmospherePreset::MistyMountainRain;
+    case MistyMountainRain:
+        p.sun = {213, 40};
         p.weather = BattleWeatherKind::MountainMistRain;
-        p.cloudSunColor = { 244, 252, 250, 255 };
-        p.cloudShadeColor = { 174, 196, 208, 255 };
-        p.sunShaftColor = { 222, 244, 246, 255 };
-        p.particleCount = 34;
-        break;
-    case BiomeThemeOverride::SongshanAutumn:
-        p.sun = { 211.0f, 30.0f };
-        p.preset = BattleAtmospherePreset::SunsetRidge;
-        p.weather = BattleWeatherKind::ForestLeaves;
-        p.castShadowColor = { 30, 18, 36, 255 };
-        p.cloudSunColor = { 255, 242, 216, 255 };
-        p.cloudShadeColor = { 202, 180, 186, 255 };
-        p.sunShaftColor = { 255, 210, 146, 255 };
-        p.sunShaftAlpha = 28;
-        p.particleCount = 38;
-        break;
-    case BiomeThemeOverride::SnowPeak:
-        p.sun = { 217.0f, 45.0f };
-        p.preset = BattleAtmospherePreset::SnowMountain;
-        p.weather = BattleWeatherKind::SnowFlurries;
-        p.castShadowColor = { 24, 46, 92, 255 };
-        p.cloudSunColor = { 255, 255, 255, 255 };
-        p.cloudShadeColor = { 188, 208, 238, 255 };
-        p.sunShaftColor = { 222, 240, 255, 255 };
-        p.particleCount = 52;
-        break;
-    case BiomeThemeOverride::PalaceFinale:
-        p.sun = { 210.0f, 27.0f };
-        p.preset = BattleAtmospherePreset::SunsetRidge;
-        p.weather = BattleWeatherKind::TempleIncense;
-        p.castShadowColor = { 34, 14, 28, 255 };
-        p.cloudSunColor = { 255, 234, 204, 255 };
-        p.cloudShadeColor = { 196, 162, 178, 255 };
-        p.sunShaftColor = { 255, 192, 128, 255 };
-        p.sunShaftAlpha = 34;
-        p.aerialRayAlpha = 28;
-        p.particleCount = 36;
-        break;
-    case BiomeThemeOverride::SanctumGauntlet:
-        p = BattleAtmosphere::profileForBattlefield(16);
-        p.castShadowColor = { 20, 12, 32, 255 };
-        p.particleCount = 42;
-        break;
-    case BiomeThemeOverride::None:
-        break;
-    }
-
-    if (milestone && !p.enableCavernTorches)
-    {
-        p.sun = { 211.0f, std::min(p.sun.elevationDegrees(), 29.0f) };
-        p.sunShaftColor = { 255, 196, 132, 255 };
-        p.sunShaftAlpha = static_cast<std::uint8_t>(std::min(255, static_cast<int>(p.sunShaftAlpha) + 10));
-        p.cloudSunColor = { 255, 232, 202, 255 };
-    }
-    return p;
-}
-
-BattleAtmosphereProfile BattleAtmosphere::profileForBattlefield(
-    const ChessBattlefieldDefinition& battlefield,
-    BiomeThemeOverride theme,
-    bool milestone)
-{
-    BattleAtmosphereProfile p;
-    switch (battlefield.biomeArchetype)
-    {
-    case ChessBattlefieldBiomeArchetype::MountainCave:
-        p = profileForBattlefield(16);
-        break;
-    case ChessBattlefieldBiomeArchetype::PalaceCourtyard:
-        p = profileForBattlefield(23);
-        break;
-    case ChessBattlefieldBiomeArchetype::Auto:
-        p = profileForBattlefield(battlefield.id);
-        break;
-    }
-    return applyThemeAtmosphere(p, theme, milestone);
-}
-
-BattleAtmosphereProfile BattleAtmosphere::profileForBattlefield(int battlefieldId)
-{
-    BattleAtmosphereProfile p;
-    switch (battlefieldId)
-    {
-    case 0:    // Snow Mountain Sect — brisk alpine snow flurries + icy drifting clouds
-        p.sun = { 217, 45 };
-        p.preset = BattleAtmospherePreset::SnowMountain;
-        p.weather = BattleWeatherKind::SnowFlurries;
-        p.castShadowColor = { 24, 46, 92, 255 };
-        p.tallWallShadowAlpha = 132;
-        p.lowWallShadowAlpha = 94;
-        p.treeShadowAlpha = 124;
-        p.propShadowAlpha = 104;
-        p.enableCloudShadows = true;
-        p.cloudSunColor = { 255, 255, 255, 255 };
-        p.cloudShadeColor = { 188, 208, 238, 255 };
-        p.cloudScrollX = 26.0f;
-        p.cloudScrollY = 11.0f;
-        p.sunShaftColor = { 222, 240, 255, 255 };
-        p.sunShaftAlpha = 20;
-        p.sunShaftCount = 3;
-        p.aerialRayAlpha = 22;
-        p.aerialRayCount = 4;
-        p.particleCount = 52;
-        break;
-    case 5:    // Kongtong Whitewall — cool misty mountain courtyard with intermittent light drizzle
-        p.sun = { 213, 40 };
-        p.preset = BattleAtmospherePreset::MistyMountainRain;
-        p.weather = BattleWeatherKind::MountainMistRain;
-        p.castShadowColor = { 16, 26, 46, 255 };
-        p.tallWallShadowAlpha = 132;
-        p.lowWallShadowAlpha = 94;
-        p.treeShadowAlpha = 120;
-        p.propShadowAlpha = 104;
-        p.enableCloudShadows = true;
-        p.cloudSunColor = { 244, 250, 255, 255 };
-        p.cloudShadeColor = { 174, 190, 214, 255 };
-        p.cloudScrollX = 22.0f;
-        p.cloudScrollY = 9.0f;
-        p.sunShaftColor = { 218, 238, 252, 255 };
-        p.sunShaftAlpha = 18;
-        p.sunShaftCount = 3;
-        p.aerialRayAlpha = 20;
-        p.aerialRayCount = 3;
+        p.castShadowColor = {13, 39, 58, 255};
+        p.tallWallShadowAlpha = 112;
+        p.lowWallShadowAlpha = 80;
+        p.treeShadowAlpha = 98;
+        p.propShadowAlpha = 84;
+        p.cloudSunColor = {191, 234, 236, 255};
+        p.cloudShadeColor = {103, 157, 187, 255};
+        p.cloudStrength = .88f;
+        p.cloudScrollX = 22;
+        p.cloudScrollY = 9;
+        p.sunShaftColor = {188, 231, 247, 255};
+        p.sunShaftAlpha = 0;
+        p.lampAlpha = 51;
         p.particleCount = 44;
+        room = {164, 194, 207, 255};
         break;
-    case 10:   // Taishan Sect — warm golden-dusk mountain ridge with sweeping clouds
-        p.sun = { 211, 29 };
-        p.preset = BattleAtmospherePreset::SunsetRidge;
+    case SunsetRidge:
+        p.sun = {211, 30};
         p.weather = BattleWeatherKind::ForestLeaves;
-        p.castShadowColor = { 24, 14, 38, 255 };
+        p.castShadowColor = {41, 18, 57, 255};
         p.tallWallShadowAlpha = 152;
-        p.lowWallShadowAlpha = 108;
-        p.treeShadowAlpha = 138;
-        p.propShadowAlpha = 116;
-        p.enableCloudShadows = true;
-        p.cloudSunColor = { 255, 240, 218, 255 };
-        p.cloudShadeColor = { 196, 174, 198, 255 };
-        p.cloudScrollX = 24.0f;
-        p.cloudScrollY = 10.0f;
-        p.sunShaftColor = { 255, 206, 142, 255 };
-        p.sunShaftAlpha = 28;
-        p.sunShaftCount = 4;
-        p.aerialRayAlpha = 32;
-        p.aerialRayCount = 4;
-        p.particleCount = 26;
+        p.cloudSunColor = {255, 224, 167, 255};
+        p.cloudShadeColor = {174, 143, 165, 255};
+        p.cloudScrollX = 20;
+        p.cloudScrollY = 8;
+        p.sunShaftColor = {255, 183, 82, 255};
+        p.sunShaftAlpha = 63;
+        p.lampAlpha = 44;
+        p.particleCount = 38;
+        room = {224, 181, 159, 255};
         break;
-    case 16:   // Treasure Cavern — warm flickering torch pools + cavern dust
-        p.sun = { 214, 42 };
-        p.preset = BattleAtmospherePreset::TreasureCavern;
+    case SnowMountain:
+        p.sun = {217, 45};
+        p.weather = BattleWeatherKind::SnowFlurries;
+        p.castShadowColor = {24, 46, 92, 255};
+        p.cloudSunColor = {240, 250, 255, 255};
+        p.cloudShadeColor = {147, 179, 237, 255};
+        p.cloudScrollX = 26;
+        p.cloudScrollY = 11;
+        p.sunShaftColor = {196, 225, 255, 255};
+        p.sunShaftAlpha = 0;
+        p.lampAlpha = 48;
+        p.particleCount = 52;
+        room = {170, 192, 227, 255};
+        break;
+    case PalaceFinale:
+        p.sun = {210, 27};
+        p.weather = BattleWeatherKind::TempleIncense;
+        p.castShadowColor = {40, 14, 54, 255};
+        p.cloudSunColor = {255, 194, 146, 255};
+        p.cloudShadeColor = {170, 128, 149, 255};
+        p.cloudStrength = .89f;
+        p.cloudScrollX = 10;
+        p.cloudScrollY = 4;
+        p.sunShaftColor = {255, 160, 78, 255};
+        p.sunShaftAlpha = 47;
+        p.lampAlpha = 62;
+        p.particleCount = 36;
+        room = {197, 144, 151, 255};
+        break;
+    case SanctumGorge:
+        // Moonlit open air: water and inaccessible slopes are not interior walls.
+        p.sun = {219, 38};
         p.weather = BattleWeatherKind::CavernDust;
-        p.castShadowColor = { 6, 10, 18, 255 };
-        // Keep a weak directional fill for the rock silhouettes, not an outdoor key light.
+        p.castShadowColor = {9, 20, 38, 255};
+        p.cloudSunColor = {157, 204, 220, 255};
+        p.cloudShadeColor = {72, 107, 150, 255};
+        p.cloudStrength = .94f;
+        p.cloudScrollX = 8;
+        p.cloudScrollY = 4;
+        p.sunShaftAlpha = 0;
+        p.lampAlpha = 68;
+        p.particleCount = 26;
+        room = {138, 171, 219, 255};
+        break;
+    case TreasureCavern:
+        // No outdoor key. Keep a weak directional fill for rock and fighter silhouettes.
+        p.sun = {214, 42};
+        p.weather = BattleWeatherKind::CavernDust;
+        p.castShadowColor = {6, 10, 18, 255};
         p.tallWallShadowAlpha = 76;
         p.lowWallShadowAlpha = 52;
         p.treeShadowAlpha = 60;
         p.propShadowAlpha = 58;
-        p.enableCloudShadows = false;
-        p.cloudSunColor = { 224, 226, 232, 255 };
-        p.cloudShadeColor = { 172, 186, 212, 255 };
-        p.enableCavernTorches = true;
-        p.sunShaftColor = { 255, 186, 98, 255 };
+        p.enableDynamicWeatherCycle = false;
+        p.indoorFill = Color{138, 171, 219, 255};
         p.sunShaftAlpha = 0;
-        p.sunShaftCount = 0;
-        p.aerialRayAlpha = 0;
-        p.aerialRayCount = 0;
-        p.enableDynamicWeatherCycle = false;
+        p.lampAlpha = 68;
         p.particleCount = 26;
-        break;
-    case 20:   // Emei Temple Hall — interior clerestory sunbeams + rising incense
-        p.sun = { 216, 46 };
-        p.preset = BattleAtmospherePreset::TempleHall;
-        p.weather = BattleWeatherKind::TempleIncense;
-        p.castShadowColor = { 14, 16, 32, 255 };
-        p.tallWallShadowAlpha = 148;
-        p.lowWallShadowAlpha = 104;
-        p.treeShadowAlpha = 130;
-        p.propShadowAlpha = 118;
-        p.enableCloudShadows = false;
-        p.sunShaftColor = { 255, 236, 192, 255 };
-        p.sunShaftAlpha = 26;
-        p.sunShaftCount = 4;
-        p.aerialRayAlpha = 28;
-        p.aerialRayCount = 4;
-        p.enableDynamicWeatherCycle = false;
-        p.particleCount = 22;
-        break;
-    case 4:    // Wood Fence Yard — warm autumn courtyard breeze
-    case 24:   // Forest Clearing — deep sunlit dappled woods
-    case ChessRiversideMap::BattlefieldId:
-        p.sun = { 213, 40 };
-        p.preset = BattleAtmospherePreset::ForestBreeze;
+        return p;
+    case PeachValley:
+        p.sun = {212, 34};
         p.weather = BattleWeatherKind::ForestLeaves;
-        p.castShadowColor = { 12, 20, 34, 255 };
-        p.tallWallShadowAlpha = 144;
-        p.lowWallShadowAlpha = 102;
-        p.treeShadowAlpha = 136;
-        p.propShadowAlpha = 114;
-        p.enableCloudShadows = true;
-        p.cloudSunColor = { 255, 252, 244, 255 };
-        p.cloudShadeColor = { 184, 198, 216, 255 };
-        p.cloudScrollX = 18.0f;
-        p.cloudScrollY = 8.0f;
-        p.sunShaftColor = { 255, 244, 204, 255 };
-        p.sunShaftAlpha = (battlefieldId == 24) ? 28 : 24;
-        p.sunShaftCount = (battlefieldId == 24) ? 4 : 3;
-        p.aerialRayAlpha = (battlefieldId == 24) ? 32 : 26;
-        p.aerialRayCount = (battlefieldId == 24) ? 5 : 4;
+        p.castShadowColor = {26, 40, 66, 255};
+        p.cloudSunColor = {255, 247, 223, 255};
+        p.cloudShadeColor = {151, 183, 202, 255};
+        p.cloudStrength = .87f;
+        p.cloudScrollX = 18;
+        p.cloudScrollY = 8;
+        p.sunShaftColor = {255, 208, 125, 255};
+        p.sunShaftAlpha = 62;
+        p.lampAlpha = 23;
+        p.particleCount = 58;
+        room = {255, 239, 212, 255};
+        break;
+    case StarTerrace:
+        p.sun = {224, 43};
+        p.weather = BattleWeatherKind::CavernDust;
+        p.castShadowColor = {11, 16, 53, 255};
+        p.cloudSunColor = {134, 168, 255, 255};
+        p.cloudShadeColor = {76, 108, 190, 255};
+        p.cloudStrength = .93f;
+        p.cloudScrollX = 6;
+        p.cloudScrollY = 3;
+        p.sunShaftColor = {129, 192, 255, 255};
+        p.sunShaftAlpha = 0;
+        p.lampAlpha = 58;
+        p.particleCount = milestone ? 64 : 44;
+        room = {133, 159, 221, 255};
+        break;
+    case ForestBreeze:
+        p.sun = {213, 40};
+        p.weather = BattleWeatherKind::ForestLeaves;
+        p.cloudShadeColor = {146, 178, 181, 255};
+        p.cloudSunColor = {255, 247, 212, 255};
+        p.sunShaftAlpha = 48;
         p.particleCount = 28;
         break;
-    default:   // Sunlit Courtyards & Palace (Fields 8, 21, 23, etc.)
-        p.preset = BattleAtmospherePreset::SunlitCourtyard;
-        p.weather = (battlefieldId == 8) ? BattleWeatherKind::TempleIncense : BattleWeatherKind::CourtyardMotesAndLeaves;
-        p.castShadowColor = { 12, 20, 36, 255 };
-        p.tallWallShadowAlpha = 146;
-        p.lowWallShadowAlpha = 104;
-        p.treeShadowAlpha = 134;
-        p.propShadowAlpha = 116;
-        p.enableCloudShadows = true;
-        p.cloudSunColor = { 255, 253, 246, 255 };
-        p.cloudShadeColor = { 188, 198, 218, 255 };
-        p.cloudScrollX = 16.0f;
-        p.cloudScrollY = 7.0f;
-        p.sunShaftColor = (battlefieldId == 8) ? SDL_Color{ 255, 234, 186, 255 } : SDL_Color{ 255, 242, 206, 255 };
-        p.sunShaftAlpha = (battlefieldId == 8) ? 26 : 22;
-        p.sunShaftCount = 3;
-        p.aerialRayAlpha = (battlefieldId == 8) ? 30 : 24;
-        p.aerialRayCount = 4;
-        p.particleCount = (battlefieldId == 8) ? 24 : 20;
+    case TempleHall:
+        p.sun = {216, 46};
+        p.sunShaftColor = {255, 222, 162, 255};
         break;
+    case SunlitCourtyard:
+        p.cloudShadeColor = {161, 178, 212, 255};
+        p.cloudSunColor = {255, 247, 219, 255};
+        p.sunShaftAlpha = 44;
+        break;
+    }
+
+    // Sheltered rooms retain the season's reflected light but not its outdoor weather.
+    if (hall)
+    {
+        p.indoorFill = room;
+        p.weather = BattleWeatherKind::TempleIncense;
+        p.particleCount = 16;
+        p.enableDynamicWeatherCycle = false;
+        p.lampAlpha = std::max<std::uint8_t>(p.lampAlpha, 49);
+        p.sunShaftAlpha = 0;
+    }
+    else if (milestone && p.sunShaftAlpha > 0)
+    {
+        // Lower the sun without turning every finale into the same orange sunset.
+        p.sun = {211, std::min(p.sun.elevationDegrees(), 29.f)};
+        p.sunShaftAlpha += 10;
     }
     return p;
 }
 
-BattleAtmosphereProfile BattleAtmosphere::profileForSubMap(
-    int submapId,
-    BiomeThemeOverride theme,
-    bool milestone)
+} // namespace
+
+BattleAtmosphereProfile BattleAtmosphere::profileForBattlefield(
+    const ChessBattlefieldDefinition& battlefield, BiomeThemeOverride theme, bool milestone)
 {
-    BattleAtmosphereProfile p = profileForBattlefield(24);
-    if (submapId == 53)
+    using enum BattleAtmospherePreset;
+    const int id = battlefield.biomeArchetype == ChessBattlefieldBiomeArchetype::Auto ? battlefield.id : -1;
+    auto base = SunlitCourtyard;
+    switch (id)
     {
-        p.sun = { 215, 44 };
-        p.preset = BattleAtmospherePreset::BambooHermitage;
-        p.weather = BattleWeatherKind::ForestLeaves;
-        p.cloudSunColor = { 255, 253, 244, 255 };
-        p.cloudShadeColor = { 186, 204, 214, 255 };
-        p.cloudScrollX = 14.0f;
-        p.cloudScrollY = 6.0f;
-        p.sunShaftColor = { 252, 246, 206, 255 };
-        p.sunShaftAlpha = 22;
-        p.sunShaftCount = 3;
-        p.aerialRayAlpha = 26;
-        p.aerialRayCount = 4;
-        p.particleCount = 22;
+    case 0: base = SnowMountain; break;
+    case 5: base = MistyMountainRain; break;
+    case 10: base = SunsetRidge; break;
+    case 16: base = TreasureCavern; break;
+    case 20: case 23: base = TempleHall; break;
+    case 4: case 24: case ChessRiversideMap::BattlefieldId: base = ForestBreeze; break;
     }
-    return applyThemeAtmosphere(p, theme, milestone);
+    if (battlefield.biomeArchetype == ChessBattlefieldBiomeArchetype::MountainCave) base = TreasureCavern;
+    auto p = stageProfile(stagePreset(theme, base), milestone, base == TempleHall);
+    if (id == 8 && theme == BiomeThemeOverride::None) p.weather = BattleWeatherKind::TempleIncense;
+    return p;
+}
+
+BattleAtmosphereProfile BattleAtmosphere::profileForBattlefield(int battlefieldId)
+{
+    return profileForBattlefield(ChessBattlefieldDefinition{.id = battlefieldId});
+}
+
+BattleAtmosphereProfile BattleAtmosphere::profileForSubMap(int submapId, BiomeThemeOverride theme, bool milestone)
+{
+    if (theme == BiomeThemeOverride::SanctumGauntlet)
+        return stageProfile(BattleAtmospherePreset::TreasureCavern, milestone, false);
+    const auto base = submapId == 53 ? BattleAtmospherePreset::BambooHermitage : BattleAtmospherePreset::ForestBreeze;
+    return stageProfile(stagePreset(theme, base), milestone, false);
 }
 
 BattleAtmosphereDynamicState BattleAtmosphere::evaluateDynamicState(
@@ -836,8 +826,21 @@ SDL_Color BattleAtmosphere::computeDynamicShadowTint(
     return { lerpU8(target.r), lerpU8(target.g), lerpU8(target.b), 255 };
 }
 
+StageLight BattleAtmosphere::fixtureLight(BiomeKitSpriteRef ref)
+{
+    using namespace ChessHubKitSprite;
+    if (isPalaceLamp(ref)) return StageLight::PalaceLamp;
+    if (ref.pack != BiomeKitPack::ChessHubs) return StageLight::None;
+    if (ref.spriteId == kSnowCampfire || ref.spriteId == kSanctumAltar)
+        return StageLight::Hearth;
+    if (ref.spriteId == kArmillary || ref.spriteId == kStarPillar) return StageLight::Starlight;
+    return isLuminousKitProp(ref) ? StageLight::Lantern : StageLight::None;
+}
+
 float BattleAtmosphere::silhouetteOpacity(BiomeKitSpriteRef ref, const BattleAtmosphereProfile& profile)
 {
+    // The transparent aura is not solid. Use the base ellipse instead of projecting it.
+    if (isLuminousKitProp(ref)) return 0.f;
     const auto kind = classifyShadowCaster(ref);
     if (kind == ShadowCasterKind::Tree) return relativeOpacity(profile.treeShadowAlpha, profile);
     if (kind == ShadowCasterKind::Prop) return relativeOpacity(profile.propShadowAlpha, profile);
@@ -1048,7 +1051,7 @@ void BattleAtmosphere::buildCastShadows(
     constexpr int kSlices = 4;
     auto emitClippedWallStrip = [&](
         float e0x, float e0y, float e1x, float e1y, float rayDx, float rayDy,
-        float elevPx, std::uint8_t alpha, const std::array<float, kSlices>& scales) {
+        float elevPx, std::uint8_t alpha, const std::array<float, kSlices>& scales, StageLight window) {
         int runStart = 0;
         while (runStart < kSlices)
         {
@@ -1072,6 +1075,7 @@ void BattleAtmosphere::buildCastShadows(
                     .castDy = rayDy * runScale,
                     .elevationPx = elevPx,
                     .alpha = alpha,
+                    .light = runStart == 0 && runEnd == kSlices && runScale == 1.f ? window : StageLight::None,
                 });
             }
             runStart = runEnd;
@@ -1104,8 +1108,8 @@ void BattleAtmosphere::buildCastShadows(
 
     // The kits' 230–280 px trees carry most foliage in the upper two thirds.
     // Project the crown rather than the trunk, stretching its proxy in low sunlight.
-    const auto treeOffset = profile.sun.gridShadow(124.0f);
-    const auto propOffset = profile.sun.gridShadow(11.0f);
+    const auto treeOffset = profile.sun.gridShadow(kCanopyHeight);
+    const auto propOffset = profile.sun.gridShadow(kPropShadowHeight);
     const auto tallRay = profile.sun.gridShadow(96.0f);
     const auto lowRay = profile.sun.gridShadow(53.0f);
     for (int sum = -viewSumRegion - 4; sum <= viewSumRegion + 16; ++sum)
@@ -1128,7 +1132,6 @@ void BattleAtmosphere::buildCastShadows(
             // Classic KYS smap / BiomeKit ground diamonds and wall bases sit 16 logical pixels above (x, y)'s
             // world anchor (classic_center_offset_y = LOGICAL_TILE_H - 2 = 16 in build_biome_kit.py), whereas
             // Paper 2.5D meshes sit directly on pos45To90 at z = 0.
-            constexpr float kClassicTileCenterOffsetPx = 16.0f;
             const float gx = static_cast<float>(x);
             const float gy = static_cast<float>(y);
             float elevPx = (layout == BattleShadowLayout::ClassicIsometric) ? kClassicTileCenterOffsetPx : 0.0f;
@@ -1143,6 +1146,14 @@ void BattleAtmosphere::buildCastShadows(
 
             if (kind == ShadowCasterKind::Tree)
             {
+                StageLight light{};
+                if (profile.sunShaftAlpha && filtersSunlight(cell.foregroundPrimary))
+                {
+                    // Reuse the shadow sweep so an opening in the crown can't light a room behind a wall.
+                    collectNearbyBlockers(x, y, treeOffset);
+                    if (slabScaleAgainstBlockers(gx - .4f, gy - .4f, gx + .4f, gy + .4f, treeOffset.x, treeOffset.y) == 1.f)
+                        light = StageLight::Canopy;
+                }
                 outShadows.push_back({
                     .shape = BattleShadowShape::RadialEllipse,
                     .gridX = gx + treeOffset.x,
@@ -1152,18 +1163,22 @@ void BattleAtmosphere::buildCastShadows(
                     .elevationPx = elevPx,
                     .alpha = profile.treeShadowAlpha,
                     .canopy = true,
+                    .light = light,
                 });
             }
             else if (kind == ShadowCasterKind::Prop)
             {
+                const auto light = fixtureLight(cell.foregroundPrimary);
+                const float center = layout == BattleShadowLayout::Paper25D && light != StageLight::None ? .5f : 0.f;
                 outShadows.push_back({
                     .shape = BattleShadowShape::RadialEllipse,
-                    .gridX = gx + propOffset.x,
-                    .gridY = gy + propOffset.y,
+                    .gridX = gx + center + propOffset.x,
+                    .gridY = gy + center + propOffset.y,
                     .halfGridX = 0.58f,
                     .halfGridY = 0.52f,
                     .elevationPx = elevPx,
                     .alpha = profile.propShadowAlpha,
+                    .light = light,
                 });
             }
             else if (kind == ShadowCasterKind::TallWall || kind == ShadowCasterKind::LowWall)
@@ -1289,7 +1304,12 @@ void BattleAtmosphere::buildCastShadows(
                         emitShoulder(a, b, ray, elevPx, alpha);
                         continue;
                     }
-                    emitClippedWallStrip(a.x, a.y, b.x, b.y, ray.x, ray.y, elevPx, alpha, scales[i]);
+                    // A straight N-S lattice or clerestory overlooking the carpet admits
+                    // light along the same unobstructed sweep as its supporting wall.
+                    const auto window = profile.indoorFill && profile.preset != BattleAtmospherePreset::TreasureCavern
+                        && a.x == b.x && std::abs(a.y - b.y) == 1.f && ray.x > 0
+                        ? windowOverCarpet(plan, x, y) : StageLight::None;
+                    emitClippedWallStrip(a.x, a.y, b.x, b.y, ray.x, ray.y, elevPx, alpha, scales[i], window);
                 }
             }
         }
@@ -1354,6 +1374,13 @@ float BattleShadeField::sample(Pointf world) const
     return std::lerp(row(i), row(i + kShadeStride), y - int(y)) * grounded;
 }
 
+Color BattleAtmosphere::caveRockLight(Color base, float warmth)
+{
+    return {static_cast<std::uint8_t>(base.r * std::lerp(.61f, 1.f, warmth)),
+        static_cast<std::uint8_t>(base.g * std::lerp(.76f, .74f, warmth)),
+        static_cast<std::uint8_t>(base.b * std::lerp(1.f, .43f, warmth)), base.a};
+}
+
 Color BattleAtmosphere::applySpriteLight(Color base, SDL_FColor cloud, float shade, SDL_Color shadowTint)
 {
     // Keep the painted highlights readable. Cool the shadow side, but never change alpha or the additive pass.
@@ -1370,7 +1397,7 @@ void BattleAtmosphere::buildCastShadowQuads(
     const BattleAtmosphereProfile& profile,
     std::vector<BattleGroundQuad>& outQuads,
     float shadowIntensityScale,
-    bool wallStripsOnly,
+    bool useSilhouettes,
     bool maskMode)
 {
     outQuads.clear();
@@ -1383,7 +1410,8 @@ void BattleAtmosphere::buildCastShadowQuads(
     constexpr float kStripUTip = 126.5f / 128.0f;
     for (const auto& s : shadows)
     {
-        if (wallStripsOnly && s.shape != BattleShadowShape::WallStrip)
+        if (useSilhouettes && s.shape != BattleShadowShape::WallStrip
+            && s.light != StageLight::Lantern && s.light != StageLight::Starlight)
         {
             continue;
         }
@@ -1775,94 +1803,103 @@ bool BattleAtmosphere::buildPaperSilhouetteQuad(
     return true;
 }
 
-void BattleAtmosphere::buildCavernTorchQuads(
-    const BiomeKitScenePlan* plan,
-    double timeSeconds,
-    std::vector<BattleGroundQuad>& outQuads)
+// Offset from the support cell in world pixels. Paper wall boxes start at the
+// cell corner; cliff caps and bridge rails are already centered on the cell.
+Pointf BattleAtmosphere::beaconAnchor(const BiomeKitCellLayers& support, Point spill, BattleShadowLayout layout)
 {
-    outQuads.clear();
-    // World-space subterranean torchlight pools anchored to grid cells inside [0, 64] x [0, 64].
-    constexpr int kCellStep = 10;
-    for (int cy = 0; cy < 6; ++cy)
+    const bool paper = layout == BattleShadowLayout::Paper25D;
+    if (support.paperRail.valid()) return {0, 0, RiversideKitSprite::kPaperRailHeight};
+    if (BattleSceneRenderMath::isBiomeKitCaveRock(support)) return {0, 0, paper ? support.paperWallHeight : 88.f};
+    const float center = paper ? kTileWF : 0.f;
+    if (support.paperWallCap.spriteId == PalaceKitSprite::kPaperBalustradeCap
+        && support.paperWallCap.pack == BiomeKitPack::PalaceEstate)
+        return {0, center, paper ? support.paperWallHeight : 40.f};
+    // Tall tiled roofs can't support stone lanterns. Seat them against the wall at floor level.
+    const float reach = (paper ? .73f : .49f) * kTileWF;
+    return {(spill.x - spill.y) * reach, center + (spill.x + spill.y) * reach, 0};
+}
+
+void BattleAtmosphere::appendBeaconPools(const BiomeKitScenePlan& plan, BattleShadowLayout layout,
+    const BattleAtmosphereProfile& profile, double timeSeconds, std::vector<BattleGroundQuad>& pools)
+{
+    for (const auto& [cell, spill] : plan.mountedLights)
     {
-        for (int cx = 0; cx < 6; ++cx)
-        {
-            const std::uint32_t seed = static_cast<std::uint32_t>(cx) * 73856093u
-                ^ static_cast<std::uint32_t>(cy) * 19349663u ^ 0x51A7C3D9u;
-            const float r0 = hash01(seed ^ 0x13579BDFu);
-            const float r1 = hash01(seed ^ 0x2468ACE1u);
-            const float r2 = hash01(seed ^ 0x9E3779B9u);
-
-            const float gx = 2.0f + (static_cast<float>(cx) + 0.25f + r0 * 0.50f) * static_cast<float>(kCellStep);
-            const float gy = 2.0f + (static_cast<float>(cy) + 0.25f + r1 * 0.50f) * static_cast<float>(kCellStep);
-            if (!hasWalkableCavernFloorNear(plan, static_cast<int>(gx), static_cast<int>(gy)))
-            {
-                continue;
-            }
-
-            const double phase = static_cast<double>(r2) * kTwoPiD;
-            const float flicker = 0.84f
-                + 0.10f * sinWrapped(timeSeconds, 5.2, phase)
-                + 0.06f * sinWrapped(timeSeconds, 11.7, phase * 1.7);
-            const float radiusTiles = (4.8f + r2 * 1.1f) * (0.94f + 0.06f * flicker);
-            const auto alpha = static_cast<std::uint8_t>(std::clamp(34.0f * flicker, 0.0f, 255.0f));
-            pushClampedGridQuad(
-                outQuads,
-                gx - radiusTiles,
-                gx + radiusTiles,
-                gy - radiusTiles,
-                gy + radiusTiles,
-                0.5f / 128.0f, 61.5f / 128.0f, 0.0f, 1.0f,
-                toFColor({ 255, 176, 88, 255 }, alpha));
-        }
+        const auto& support = plan.at(cell.x, cell.y);
+        const bool rail = support.paperRail.valid();
+        const bool cave = BattleSceneRenderMath::isBiomeKitCaveRock(support);
+        const float r = rail ? 1.85f : cave ? 4.6f : 3.45f;
+        const auto anchor = beaconAnchor(support, spill, layout);
+        const float reach = rail ? .68f : anchor.z > 0 ? .5f : 0.f;
+        const float x = cell.x + (anchor.y + anchor.x) / (2 * kTileWF) + reach * spill.x;
+        const float y = cell.y + (anchor.y - anchor.x) / (2 * kTileWF) + reach * spill.y;
+        const float flicker = .9f + .1f * sinWrapped(timeSeconds, 3.8, cell.x * 7.0 + cell.y * 11.0);
+        const auto alpha = static_cast<std::uint8_t>((profile.lampAlpha + (rail ? 16 : cave ? 8 : 6)) * flicker);
+        const float elevation = layout == BattleShadowLayout::ClassicIsometric ? kClassicTileCenterOffsetPx : 0.f;
+        appendLightPool(pools, x, y, r, elevation, toFColor({255, 147, 52, 255}, alpha), rail ? Point{} : spill);
     }
 }
 
-void BattleAtmosphere::buildSunShaftQuads(
-    const BattleAtmosphereProfile& profile,
-    double timeSeconds,
-    std::vector<BattleGroundQuad>& outQuads)
+void BattleAtmosphere::buildStageLights(std::span<const BattleCastShadow> casters,
+    const BattleAtmosphereProfile& profile, double timeSeconds,
+    std::vector<BattleGroundQuad>& pools, std::vector<BattleGroundQuad>& shafts)
 {
-    outQuads.clear();
-    if (profile.sunShaftCount <= 0 || profile.sunShaftAlpha == 0)
+    pools.clear();
+    shafts.clear();
+    const auto sun = profile.sun.worldShadowPerZ();
+    const auto propOffset = profile.sun.gridShadow(kPropShadowHeight);
+    const auto daylight = evaluateDynamicState(profile, timeSeconds).sunlightFactor;
+    for (const auto& s : casters)
     {
-        return;
-    }
-    auto along = profile.sun.gridShadow(1.0f);
-    const float length = std::hypot(along.x, along.y);
-    along = { along.x / length, along.y / length };
-    const SDL_FPoint across{ -along.y, along.x };
-    const float extent = 0.5f * kGridF * (std::abs(along.x) + std::abs(along.y));
-    const auto dyn = evaluateDynamicState(profile, timeSeconds);
-    constexpr int kSegments = 8;
-
-    outQuads.reserve(static_cast<std::size_t>(profile.sunShaftCount * kSegments));
-
-    for (int i = 0; i < profile.sunShaftCount; ++i)
-    {
-        const float frac = (static_cast<float>(i) + 0.5f) / static_cast<float>(profile.sunShaftCount);
-        const float swayTiles = sinWrapped(timeSeconds, 0.24, static_cast<double>(i) * 1.9) * 2.4f;
-        const float center = (frac - 0.5f) * kGridF + swayTiles + (hash01(137 + i) - 0.5f) * 7.0f;
-        const float halfY = 3.0f + 2.4f * hash01(53 + i);
-        const float halfLength = extent * (0.40f + 0.24f * hash01(89 + i));
-        const float alongOffset = (hash01(213 + i) - 0.5f) * extent * 0.75f;
-        const float breathe = (0.76f + 0.24f * sinWrapped(timeSeconds, 0.45, static_cast<double>(i) * 2.3)) * dyn.sunlightFactor;
-        const auto alpha = static_cast<std::uint8_t>(
-            std::clamp(static_cast<float>(profile.sunShaftAlpha) * breathe * 0.75f, 0.0f, 255.0f));
-        const SDL_FColor col = toFColor(profile.sunShaftColor, alpha);
-
-        for (int s = 0; s < kSegments; ++s)
+        if (s.light == StageLight::None) continue;
+        if (s.light == StageLight::Lattice || s.light == StageLight::Vent)
         {
-            const float v0 = static_cast<float>(s) / kSegments;
-            const float v1 = static_cast<float>(s + 1) / kSegments;
-            auto corner = [&](float u, float v) -> GridClipVertex {
-                const float d = alongOffset + (2.0f * v - 1.0f) * halfLength;
-                const float w = center + (2.0f * u - 1.0f) * halfY;
-                return { 0.5f * kGridF + along.x * d + across.x * w,
-                         0.5f * kGridF + along.y * d + across.y * w, u, v };
-            };
-            appendClippedGridQuad({ corner(0, v0), corner(0, v1), corner(1, v1), corner(1, v0) }, col, outQuads);
+            // Project the paper panes or high stone vents onto the floor, not the
+            // camera. Leave a dark mullion between consecutive window bays.
+            const bool vent = s.light == StageLight::Vent;
+            const float inset = vent ? .21f : .045f;
+            const float sill = vent ? .50f : .12f;
+            BattleGroundQuad q{.u = {0, 1, 1, 0}, .v = {0, 0, 1, 1},
+                .color = toFColor(profile.sunShaftColor, vent ? 58 : 78)};
+            for (int k = 0; k < 4; ++k)
+            {
+                const float u = k == 0 || k == 3 ? inset : 1 - inset;
+                const float t = k < 2 ? sill : .90f;
+                const float x = std::lerp(s.edgeX0, s.edgeX1, u) + s.castDx * t;
+                const float y = std::lerp(s.edgeY0, s.edgeY1, u) + s.castDy * t;
+                q.wx[k] = (x - y + kGridF) * kTileWF;
+                q.wy90[k] = (x + y) * kTileWF - 2 * s.elevationPx;
+            }
+            shafts.push_back(q);
+            continue;
         }
+        const bool canopy = s.light == StageLight::Canopy;
+        const bool blue = s.light == StageLight::Starlight;
+        const bool hearth = s.light == StageLight::Hearth;
+        // Crown and landing share the same ray. Undo the proxy offset for ground fixtures.
+        const float x = canopy ? s.gridX : s.gridX - propOffset.x;
+        const float y = canopy ? s.gridY : s.gridY - propOffset.y;
+        const double phase = x * 7.0 + y * 11.0;
+        const float pulse = .89f + .11f * sinWrapped(timeSeconds, canopy ? .46 : blue ? 1.1 : 3.2, phase);
+        const float intensity = pulse * (canopy ? daylight : 1.f);
+        const SDL_Color color = canopy ? profile.sunShaftColor : blue ? SDL_Color{41, 201, 255, 255}
+            : hearth ? SDL_Color{255, 113, 28, 255} : SDL_Color{255, 139, 41, 255};
+        const float radius = canopy ? 2.25f : blue ? 3.4f : hearth ? 3.8f : s.light == StageLight::PalaceLamp ? 3.1f : 2.45f;
+        const float power = canopy ? .65f * profile.sunShaftAlpha : blue ? 46.f : hearth ? 90.f : profile.lampAlpha;
+        const auto tint = toFColor(color, static_cast<std::uint8_t>(power * intensity));
+        if (!appendLightPool(pools, x, y, radius, s.elevationPx, tint) || !canopy) continue;
+        // Project the same point back to the canopy along the sun vector. Keeping this in
+        // world space makes the shaft and its landing stay together through Paper rotation.
+        constexpr float height = kCanopyHeight;
+        const float wx = (x - y + kGridF) * kTileWF, wy = (x + y) * kTileWF - 2 * s.elevationPx;
+        const float width = 46.f / std::hypot(sun.x, sun.y);
+        const float dx = -sun.y * width, dy = sun.x * width;
+        const float tx = wx - sun.x * height, ty = wy - sun.y * height;
+        shafts.push_back({
+            .wx = {tx - dx * .45f, tx + dx * .45f, wx + dx, wx - dx},
+            .wy90 = {ty - dy * .45f, ty + dy * .45f, wy + dy, wy - dy},
+            .u = {0, 1, 1, 0}, .v = {0, 0, 1, 1},
+            .color = toFColor(color, static_cast<std::uint8_t>(profile.sunShaftAlpha * intensity)), .topZ = height,
+        });
     }
 }
 
@@ -1892,7 +1929,7 @@ void BattleAtmosphere::appendClassicGroundQuads(
         {
             pts[k] = {
                 dstOffsetX + (q.wx[k] - baseWorldX),
-                dstOffsetY + (q.wy90[k] * 0.5f - baseWorldY),
+                dstOffsetY + (q.wy90[k] * 0.5f - baseWorldY) - (k < 2 ? q.topZ : 0.f),
             };
             minX = std::min(minX, pts[k].x);
             maxX = std::max(maxX, pts[k].x);
@@ -1911,22 +1948,26 @@ void BattleAtmosphere::appendClassicGroundQuads(
     }
 }
 
-BattleCloudLayer BattleAtmosphere::cloudLayer(const BattleAtmosphereProfile& profile, double timeSeconds, float cover)
+BattleAmbientLayer BattleAtmosphere::ambientLayer(const BattleAtmosphereProfile& profile, double timeSeconds, float cover)
 {
+    if (profile.indoorFill) return {.repeat = false};
     return {
-        {float(wrapPositiveD(timeSeconds * profile.cloudScrollX, BattleCloudLayer::width)),
-         float(wrapPositiveD(timeSeconds * profile.cloudScrollY, BattleCloudLayer::height))},
+        {float(wrapPositiveD(timeSeconds * profile.cloudScrollX, BattleAmbientLayer::width)),
+         float(wrapPositiveD(timeSeconds * profile.cloudScrollY, BattleAmbientLayer::height))},
         {1 - 0.045f * cover, 1 - 0.04f * cover, 1 - 0.025f * cover, 1},
     };
 }
 
-SDL_FColor BattleCloudLayer::sample(std::span<const std::uint8_t> rgba, Pointf world, float opacity) const
+SDL_FColor BattleAmbientLayer::sample(std::span<const std::uint8_t> rgba, Pointf world, float opacity) const
 {
     if (rgba.empty() || opacity <= 0) return {1, 1, 1, 1};
-    constexpr int size = BattleAtmosphere::kCloudTextureSize;
-    // Match the texel centers of the linearly filtered, repeating Classic texture.
-    const float x = (world.x - scroll.x) * (size / width) - 0.5f;
-    const float y = (world.y * 0.5f - scroll.y) * (size / height) - 0.5f;
+    constexpr int size = BattleAtmosphere::kAmbientTextureSize;
+    // Match the texel centers of the linearly filtered Classic texture.
+    auto texel = [&](float coord) {
+        return repeat ? coord : std::clamp(coord, 0.f, float(size - 1));
+    };
+    const float x = texel((world.x - scroll.x) * (size / width) - 0.5f);
+    const float y = texel((world.y * 0.5f - scroll.y) * (size / height) - 0.5f);
     const int ix = int(std::floor(x)), iy = int(std::floor(y));
     auto offset = [](int u, int v) { return ((v & (size - 1)) * size + (u & (size - 1))) * 4; };
     const int a = offset(ix, iy), b = offset(ix + 1, iy), c = offset(ix, iy + 1), d = offset(ix + 1, iy + 1);
@@ -1938,8 +1979,8 @@ SDL_FColor BattleCloudLayer::sample(std::span<const std::uint8_t> rgba, Pointf w
     return {channel(0, tint.r), channel(1, tint.g), channel(2, tint.b), 1};
 }
 
-void BattleAtmosphere::appendCloudShadowGeometry(
-    const BattleCloudLayer& layer,
+void BattleAtmosphere::appendAmbientGeometry(
+    const BattleAmbientLayer& layer,
     float viewW,
     float viewH,
     float worldOriginX,
@@ -1948,100 +1989,33 @@ void BattleAtmosphere::appendCloudShadowGeometry(
     std::vector<int>& indices)
 {
     if (viewW <= 0.0f || viewH <= 0.0f) return;
-    constexpr float kTileWorldW = BattleCloudLayer::width;
-    constexpr float kTileWorldH = BattleCloudLayer::height;
-    const float offX = float(wrapPositiveD(worldOriginX - layer.scroll.x, kTileWorldW));
-    const float offY = float(wrapPositiveD(worldOriginY - layer.scroll.y, kTileWorldH));
-
-    for (float y = -offY; y < viewH; y += kTileWorldH)
-    {
-        for (float x = -offX; x < viewW; x += kTileWorldW)
+    // Clouds tile, but rooms have a single footprint. Extend the outer texels
+    // across the terrain skirt instead of projecting another copy of the room.
+    auto spans = [&](float origin, float extent, float period, auto emit) {
+        if (!layer.repeat)
         {
-            const float left = std::max(0.f, x), right = std::min(viewW, x + kTileWorldW);
-            const float top = std::max(0.f, y), bottom = std::min(viewH, y + kTileWorldH);
-            const float u0 = (left - x) / kTileWorldW, u1 = std::min(1.f, (right - x) / kTileWorldW);
-            const float v0 = (top - y) / kTileWorldH, v1 = std::min(1.f, (bottom - y) / kTileWorldH);
+            const float a = std::clamp(-origin, 0.f, extent);
+            const float b = std::clamp(period - origin, 0.f, extent);
+            if (a > 0) emit(0.f, a, 0.f, 0.f);
+            if (b > a) emit(a, b, (origin + a) / period, (origin + b) / period);
+            if (b < extent) emit(b, extent, 1.f, 1.f);
+            return;
+        }
+        for (float x = -float(wrapPositiveD(origin, period)); x < extent; x += period)
+        {
+            const float a = std::max(0.f, x), b = std::min(extent, x + period);
+            emit(a, b, (a - x) / period, std::min(1.f, (b - x) / period));
+        }
+    };
+    spans(worldOriginY - layer.scroll.y, viewH, layer.height, [&](float top, float bottom, float v0, float v1) {
+        spans(worldOriginX - layer.scroll.x, viewW, layer.width, [&](float left, float right, float u0, float u1) {
             pushQuad(
                 vertices, indices,
                 { left, top }, { right, top }, { right, bottom }, { left, bottom },
                 { u0, v0 }, { u1, v0 }, { u1, v1 }, { u0, v1 },
                 layer.tint);
-        }
-    }
-}
-
-void BattleAtmosphere::appendAerialSunRayGeometry(
-    const BattleAtmosphereProfile& profile,
-    float viewW,
-    float viewH,
-    float worldOriginX,
-    float worldOriginY,
-    double timeSeconds,
-    std::vector<SDL_Vertex>& vertices,
-    std::vector<int>& indices,
-    const Camera* camera)
-{
-    if (profile.aerialRayCount <= 0 || profile.aerialRayAlpha == 0 || viewW <= 0.0f || viewH <= 0.0f)
-    {
-        return;
-    }
-    const auto dyn = evaluateDynamicState(profile, timeSeconds);
-    // Volumetric diagonal shafts angling from upper-left down-right, wrapping strictly offscreen on both sides.
-    const float rayLen = viewH * 1.18f;
-    const auto& light = profile.sun.direction();
-    // Project the falling light ray: screenY = worldY / 2 - Z.
-    const Pointf screen = camera ? camera->screenDirectionAtViewCenter(-light)
-                                : Pointf{ -light.x, light.z - light.y * 0.5f };
-    const float length = std::hypot(screen.x, screen.y);
-    if (length < 1e-6f) return; // A ray along the viewing axis has no screen direction.
-    const float dirX = screen.x / length;
-    const float dirY = screen.y / length;
-    const float perpX = -dirY;
-    const float perpY = dirX;
-    constexpr float kMaxHalfTop = 60.0f;
-    constexpr float kMaxHalfBot = kMaxHalfTop * 1.85f;
-    const float maxHorizHalf = std::abs(perpX) * kMaxHalfBot;
-    // At minTopX the rightmost bottom corner stays strictly < 0; at maxTopX the leftmost top corner stays strictly > viewW.
-    const float minTopX = -(std::max(0.0f, dirX * rayLen) + maxHorizHalf + 32.0f);
-    const float maxTopX = viewW - std::min(0.0f, dirX * rayLen) + maxHorizHalf + 32.0f;
-    const double spanX = static_cast<double>(maxTopX - minTopX);
-
-    for (int i = 0; i < profile.aerialRayCount; ++i)
-    {
-        const float frac = (static_cast<float>(i) + 0.35f) / static_cast<float>(profile.aerialRayCount);
-        const double drift = wrapPositiveD(timeSeconds * (12.0 + static_cast<double>(i % 2) * 5.0), spanX);
-        const double rawTopX = static_cast<double>(frac) * spanX + drift
-            - static_cast<double>(worldOriginX) * 0.22
-            - static_cast<double>(worldOriginY) * 0.08
-            + static_cast<double>(sinWrapped(timeSeconds, 0.26, static_cast<double>(i) * 1.7)) * 42.0;
-        const float topX = minTopX + static_cast<float>(wrapPositiveD(rawTopX, spanX));
-        const float entryY = dirY >= 0 ? -0.12f : 1.12f;
-        const float topY = viewH * std::lerp(frac, entryY, std::abs(dirY));
-        const float halfTop = 44.0f + 16.0f * static_cast<float>(i % 2);
-        const float halfBot = halfTop * 1.85f;
-
-        const bool filtered = profile.weather == BattleWeatherKind::ForestLeaves || profile.preset == BattleAtmospherePreset::TempleHall;
-        const float pulse = (0.68f + 0.32f * sinWrapped(timeSeconds, 0.42, static_cast<double>(i) * 2.1))
-            * dyn.sunlightFactor * (filtered ? 0.62f : 0.32f);
-        const auto alpha = static_cast<std::uint8_t>(
-            std::clamp(static_cast<float>(profile.aerialRayAlpha) * pulse, 0.0f, 255.0f));
-        if (alpha == 0)
-        {
-            continue;
-        }
-        const SDL_FColor col = toFColor(profile.sunShaftColor, alpha);
-        const float botX = topX + dirX * rayLen;
-        const float botY = topY + dirY * rayLen;
-
-        pushQuad(
-            vertices, indices,
-            { topX - perpX * halfTop, topY - perpY * halfTop },
-            { topX + perpX * halfTop, topY + perpY * halfTop },
-            { botX + perpX * halfBot, botY + perpY * halfBot },
-            { botX - perpX * halfBot, botY - perpY * halfBot },
-            { 0.0f, 0.0f }, { 1.0f, 0.0f }, { 1.0f, 1.0f }, { 0.0f, 1.0f },
-            col);
-    }
+        });
+    });
 }
 
 void BattleAtmosphere::appendWeatherParticleGeometry(
@@ -2156,6 +2130,12 @@ void BattleAtmosphere::appendWeatherParticleGeometry(
                     ? SDL_Color{ 138, 186, 108, 255 }
                     : ((i % 4 == 0) ? SDL_Color{ 238, 198, 128, 255 } : SDL_Color{ 208, 134, 72, 255 });
                 alpha = 165;
+                if (profile.preset == BattleAtmospherePreset::PeachValley)
+                {
+                    tint = i % 4 ? SDL_Color{255, 209, 201, 255} : SDL_Color{255, 133, 148, 255};
+                    sizeX *= 1.3f;
+                    alpha = 214;
+                }
                 windDriven = true;
             }
             else
@@ -2181,6 +2161,12 @@ void BattleAtmosphere::appendWeatherParticleGeometry(
             glyph = 0;
             tint = (i % 3 == 0) ? SDL_Color{ 255, 206, 132, 255 } : SDL_Color{ 176, 194, 214, 255 };
             alpha = static_cast<std::uint8_t>(56 + 46 * (0.5f + 0.5f * sinWrapped(timeSeconds, 1.4, r0 * kTwoPiD)));
+            if (profile.preset == BattleAtmospherePreset::StarTerrace)
+            {
+                tint = i % 4 ? SDL_Color{124, 239, 255, 255} : SDL_Color{255, 208, 126, 255};
+                sizeX = sizeY = 4.0f + r3 * 4.0f;
+                alpha = static_cast<std::uint8_t>(118 + 90 * sinWrapped(timeSeconds, 1.6, r0 * kTwoPiD));
+            }
             break;
         case BattleWeatherKind::TempleIncense:
             vx = 5.0 + r2 * 6.0;
@@ -2260,9 +2246,60 @@ std::vector<std::uint8_t> BattleAtmosphere::generateSoftShadowRgba()
     return rgba;
 }
 
+std::vector<std::uint8_t> BattleAtmosphere::generateRoomLightRgba(const BiomeKitScenePlan& plan, Color fill, bool cavern)
+{
+    // Estimate how much of the room each tile sees. Diffusing through open
+    // neighbors gives recesses and narrow passages less bounce than a chamber,
+    // without a camera vignette, a new point source, or per-frame ray casts.
+    constexpr int steps = 20;
+    std::array<float, kGrid * kGrid> a{}, b{};
+    auto* exposure = a.data();
+    auto* next = b.data();
+    for (int pass = 0; pass < steps; ++pass)
+    {
+        for (int y = 1; y < kGrid - 1; ++y)
+            for (int x = 1; x < kGrid - 1; ++x)
+            {
+                const int i = x + y * kGrid;
+                if (plan.cells[i].occupied || !plan.cells[i].ground.valid()) continue;
+                next[i] = 1.f / steps + .25f * (exposure[i - 1] + exposure[i + 1]
+                    + exposure[i - kGrid] + exposure[i + kGrid]);
+            }
+        std::swap(exposure, next);
+    }
+
+    constexpr int size = kAmbientTextureSize;
+    std::vector<std::uint8_t> rgba(size * size * 4, 255);
+    for (int y = 0; y < size; ++y)
+        for (int x = 0; x < size; ++x)
+        {
+            // Inverse of the Classic diamond at each texel center. Bilinear
+            // interpolation keeps individual grid cells out of the light map.
+            const float u = (x + .5f) * kGridF / size, v = (y + .5f) * kGridF / size;
+            const float gx = u + v - kGridF * .5f, gy = v - u + kGridF * .5f;
+            float open = 0;
+            if (gx >= 0 && gy >= 0 && gx < kGrid - 1 && gy < kGrid - 1)
+            {
+                const int i = int(gy) * kGrid + int(gx);
+                auto row = [&](int j) { return std::lerp(exposure[j], exposure[j + 1], gx - int(gx)); };
+                open = std::lerp(row(i), row(i + kGrid), gy - int(gy));
+                // Fade open ground into the extended terrain instead of outlining the map in Paper.
+                const float edge = std::min({gx, gy, kGridF - 1 - gx, kGridF - 1 - gy});
+                open *= std::min(1.f, edge / 10.f);
+            }
+            const float gain = cavern ? std::lerp(.52f, 1.29f, open) : std::lerp(.79f, 1.10f, open);
+            auto channel = [&](float value) { return static_cast<std::uint8_t>(std::min(255.f, value * gain)); };
+            const int i = 4 * (x + y * size);
+            rgba[i] = channel(fill.r);
+            rgba[i + 1] = channel(fill.g);
+            rgba[i + 2] = channel(fill.b);
+        }
+    return rgba;
+}
+
 std::vector<std::uint8_t> BattleAtmosphere::generateCloudShadowRgba(const BattleAtmosphereProfile& profile)
 {
-    constexpr int S = kCloudTextureSize;
+    constexpr int S = kAmbientTextureSize;
     std::vector<std::uint8_t> rgba(static_cast<std::size_t>(S * S * 4), 255);
     for (int y = 0; y < S; ++y)
     {
@@ -2271,16 +2308,17 @@ std::vector<std::uint8_t> BattleAtmosphere::generateCloudShadowRgba(const Battle
         {
             const float fx = static_cast<float>(x) / static_cast<float>(S);
             // Seamless multi-octave cloud density on [0, 1] x [0, 1].
-            const float n1 = smoothValueNoise2D(fx * 2.0f, fy * 2.0f, 2, 0x11223344u);
-            const float n2 = smoothValueNoise2D(fx * 4.0f, fy * 4.0f, 4, 0x55667788u);
-            const float n3 = smoothValueNoise2D(fx * 8.0f, fy * 8.0f, 8, 0x99AABBCCu);
-            const float fbm = n1 * 0.58f + n2 * 0.30f + n3 * 0.12f;
-            // Broad sunlit openings (~60%) with gentle soft cloud shadow bands (~40%).
-            const float t = std::clamp((fbm - 0.34f) / 0.34f, 0.0f, 1.0f);
+            // Shear the wide cloud banks along the wind. Integer periods keep
+            // scrolling seamless without repeating a dark spot across the arena.
+            const float n1 = smoothValueNoise2D(fx * 5.f, (fy + fx) * 5.f, 5, 0x11223344u);
+            const float n2 = smoothValueNoise2D(fx * 11.f, fy * 11.f, 11, 0x55667788u);
+            const float n3 = smoothValueNoise2D(fx * 23.f, fy * 23.f, 23, 0x99AABBCCu);
+            const float fbm = n1 * .54f + n2 * .32f + n3 * .14f;
+            const float t = std::clamp((fbm - .24f) / .54f, 0.f, 1.f);
             const float cloud = t * t * (3.0f - 2.0f * t);
 
             auto lerpChannel = [&](std::uint8_t sunC, std::uint8_t shadeC) -> std::uint8_t {
-                const float v = std::lerp(255.0f, std::lerp(float(sunC), float(shadeC), cloud), 0.55f);
+                const float v = std::lerp(255.0f, std::lerp(float(sunC), float(shadeC), cloud), profile.cloudStrength);
                 return static_cast<std::uint8_t>(std::clamp(std::round(v), 0.0f, 255.0f));
             };
             const std::size_t offset = static_cast<std::size_t>((y * S + x) * 4);

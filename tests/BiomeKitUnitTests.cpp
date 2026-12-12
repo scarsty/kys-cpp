@@ -63,6 +63,10 @@ TEST_CASE("BiomeKit registry and full-map earth capability checks", "[chess][bio
     CHECK_FALSE(validateBiomeKitSchemaContent(""));
     CHECK_FALSE(validateBiomeKitSchemaContent("biome-kit-v4\n"));
 
+    for (const int base : {ChessHubKitSprite::kPeachPaving, ChessHubKitSprite::kStarPaving})
+        CHECK(remapPeriodicBiomeKitGround({BiomeKitPack::ChessHubs, base}, -1, 66)
+            == BiomeKitSpriteRef{BiomeKitPack::ChessHubs, base + 11});
+
     // Paper 2.5D border extension remaps all MountainSect 4x4 ground sets (including bluestone, temple stone, granite, wood).
     CHECK(remapPeriodicBiomeKitGround({ BiomeKitPack::MountainSect, SectKitSprite::kGroundBluestoneBase + 3 }, 64, 32)
         == BiomeKitSpriteRef{ BiomeKitPack::MountainSect, SectKitSprite::kGroundBluestoneBase });
@@ -124,8 +128,8 @@ TEST_CASE("Reedbend has two independent crossings and clear formation slots", "[
     CHECK(plan->at(29, 33).ground == blendedGround(29, 33));
     CHECK(plan->at(31, 35).ground == blendedGround(31, 35));
     CHECK(plan->at(31, 36).ground == blendedGround(31, 36));
-    CHECK(remapPeriodicBiomeKitGround(plan->at(26, 0).ground, 26, -1) == blendedGround(26, 3));
-    CHECK(remapPeriodicBiomeKitGround(plan->at(26, 63).ground, 26, 64) == blendedGround(26, 60));
+    CHECK(plan->extendedGround(26, -1) == blendedGround(26, 3));
+    CHECK(plan->extendedGround(26, 64) == blendedGround(26, 60));
     CHECK(plan->at(31, 33).ground.pack == BiomeKitPack::Riverside);
     CHECK(terrain.isWater(31, 33));
     CHECK_FALSE(terrain.canWalk(31, 33));
@@ -152,6 +156,26 @@ TEST_CASE("Reedbend has two independent crossings and clear formation slots", "[
     CHECK(plan->at(31, 25).paperRail
         == BiomeKitSpriteRef{BiomeKitPack::Riverside, RiversideKitSprite::kPaperRailBase + 10});
     CHECK(BattleSceneRenderMath::paperCellWallHeight(&plan->at(31, 25)) == 0.0f);
+    CHECK(plan->mountedLights.empty());
+    using enum BiomeThemeOverride;
+    for (auto theme : {SpringBamboo, PeachValley, SongshanAutumn, PalaceFinale})
+        CHECK(resolveBattlefieldBiomeKit(field, theme)->mountedLights.empty());
+    for (auto theme : {JiangnanRiverside, StarTerrace, SnowPeak, SanctumGauntlet})
+    {
+        const auto dim = resolveBattlefieldBiomeKit(field, theme);
+        REQUIRE(dim->mountedLights.size() == 4);
+        CHECK(std::ranges::contains(dim->requiredPacks, kMountedBeacon.pack));
+        for (const auto& [p, spill] : dim->mountedLights)
+        {
+            CHECK((p.x == 27 || p.x == 36));
+            CHECK((p.y == 25 || p.y == 30));
+            CHECK(dim->at(p.x, p.y).paperRail.valid());
+            CHECK(dim->at(p.x, p.y).occupied);
+            CHECK_FALSE(dim->at(p.x + spill.x, p.y + spill.y).occupied);
+            CHECK(spill.y == (p.y == 25 ? 1 : -1));
+        }
+        CHECK(std::ranges::none_of(dim->cells, [](const auto& cell) { return isLuminousKitProp(cell.foregroundPrimary); }));
+    }
     CHECK(plan->at(26, 27).ground == blendedGround(26, 27));
     CHECK(plan->at(27, 27).ground == blendedGround(27, 27));
     CHECK(plan->at(36, 27).ground == blendedGround(36, 27));
@@ -475,6 +499,34 @@ TEST_CASE("ChessGameContent fingerprint includes effective BiomeKit occupancy fo
     CHECK(actualDigest == chessBeveSha256("KYS_CHESS_BIOME_KIT_OCCUPANCY", baseDigest, expectedOccupancies));
 }
 
+TEST_CASE("Dim courtyards light only continuous rear walls facing an open paved floor", "[chess][biome_kit]")
+{
+    using enum BiomeThemeOverride;
+    auto field = makeEmptyBattlefield(5);
+    for (int y = 20; y <= 30; ++y)
+    {
+        setBldg(field, 20, y, 872);
+        setEarth(field, 21, y, 10);
+        setEarth(field, 22, y, 10);
+        setBldg(field, 23, y, 872);
+    }
+    const auto sunny = resolveBattlefieldBiomeKit(field, SpringBamboo);
+    CHECK(sunny->mountedLights.empty());
+    for (auto theme : {None, JiangnanRiverside, SongshanAutumn, StarTerrace, SnowPeak, PalaceFinale, SanctumGauntlet})
+    {
+        const auto dim = resolveBattlefieldBiomeKit(field, theme);
+        REQUIRE(dim->mountedLights.size() == 1);
+        const auto& [p, spill] = dim->mountedLights.front();
+        CHECK(p.x == 20);
+        CHECK(p.y == 25);
+        CHECK(spill.x == 1);
+        CHECK(spill.y == 0);
+        CHECK(std::ranges::equal(sunny->cells, dim->cells, {}, &BiomeKitCellLayers::occupied, &BiomeKitCellLayers::occupied));
+    }
+    setEarth(field, 22, 25, 0);
+    CHECK(resolveBattlefieldBiomeKit(field, JiangnanRiverside)->mountedLights.empty());
+}
+
 TEST_CASE("BiomeKit resolves snow, cave, sect walls, Shaolin plaque, and Emei hall scenes",
     "[chess][biome_kit]")
 {
@@ -492,6 +544,11 @@ TEST_CASE("BiomeKit resolves snow, cave, sect walls, Shaolin plaque, and Emei ha
         CHECK(plan->at(11, 10).foregroundPrimary == BiomeKitSpriteRef{ BiomeKitPack::SnowMountain, SnowKitSprite::kBoulderLargeFlip });
         CHECK(plan->at(12, 10).foregroundPrimary == BiomeKitSpriteRef{ BiomeKitPack::SnowMountain, SnowKitSprite::kBoulderSmall });
         CHECK(plan->at(10, 10).occupied);
+        const auto autumn = resolveBattlefieldBiomeKit(snow, BiomeThemeOverride::SongshanAutumn);
+        CHECK(autumn->at(10, 10).ground == BiomeKitSpriteRef{BiomeKitPack::MountainSect, SectKitSprite::kGroundLoamBase + 10});
+        CHECK(autumn->at(11, 10).foregroundPrimary.pack == BiomeKitPack::SharedNature);
+        CHECK(autumn->at(12, 10).foregroundPrimary.pack == BiomeKitPack::SharedNature);
+        CHECK(std::ranges::equal(autumn->cells, plan->cells, {}, &BiomeKitCellLayers::occupied, &BiomeKitCellLayers::occupied));
     }
 
     // Field 16: Treasure Cavern basalt floor, cliff autotiling, interior obsidian cap, and void rock occupancy.

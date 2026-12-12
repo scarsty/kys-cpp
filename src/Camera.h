@@ -18,7 +18,6 @@ public:
     float viewportHeight() const { return halfHeight_ * 2.0f; }
 
     Pointf project(Pointf point) const;
-    Pointf screenDirectionAtViewCenter(Pointf direction) const;
     std::vector<Pointf> getProj(const std::vector<Pointf>& points) const;
     bool groundRectMayBeVisible(Pointf minimum, Pointf maximum) const;
     bool sameProjection(const Camera& other) const;

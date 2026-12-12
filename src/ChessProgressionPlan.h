@@ -21,6 +21,8 @@ enum class ChessStageThemeId : std::uint8_t
     SnowPeak,
     PalaceFinale,
     SanctumGauntlet,
+    PeachValley,
+    StarTerrace,
 };
 
 struct ChessStageThemeInfo

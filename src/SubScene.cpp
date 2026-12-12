@@ -257,6 +257,7 @@ void SubScene::drawBackground()
         sceneH,
     };
     const Rect atmosDstRect{ 0, 0, sceneW, sceneH };
+    const auto* hub = KysChess::findChessHubScene(submap_id_);
     auto isHostSprite = [](KysChess::BiomeKitSpriteRef ref) {
         return ref.pack == KysChess::BiomeKitPack::MountainSect && ref.spriteId == KysChess::SectKitSprite::kSuXinghe;
     };
@@ -272,13 +273,15 @@ void SubScene::drawBackground()
             {
                 const int ix = view_x_ + i + (sum / 2);
                 const int iy = view_y_ - i + (sum - sum / 2);
-                if (isOutLine(ix, iy))
-                {
-                    continue;
-                }
                 auto p = getPositionOnRender(ix, iy, view_x_, view_y_);
                 p.x += x_;
                 p.y += y_;
+                if (isOutLine(ix, iy))
+                {
+                    if (auto* tile = resolveKitTexture(biome_kit_plan_->extendedGround(ix, iy)))
+                        renderKitSprite(tile, p.x, p.y, groundInfo);
+                    continue;
+                }
                 const int bh = submap_info_ ? submap_info_->BuildingHeight(ix, iy) * rate : 0;
                 const int groundY = (bh > 2) ? (p.y - bh) : p.y;
                 const auto& cell = biome_kit_plan_->at(ix, iy);
@@ -396,14 +399,14 @@ void SubScene::drawBackground()
             ? std::span<const std::int16_t>{ &submap_info_->LayerData(4, 0, 0), kLayerCells }
             : std::span<const std::int16_t>{};
         atmosphere_.updateCastShadows(
-            &*biome_kit_plan_,
+            *biome_kit_plan_,
             { view_x_, view_y_ },
             view_width_region_ + 2,
             view_sum_region_ + 4,
             buildingHeights,
             rate);
         atmosphere_.drawClassicGroundLighting(
-            Engine::getInstance(), &*biome_kit_plan_, atmosBaseRect, atmosDstRect, sceneW, sceneH, atmosphereTimeSec, shadow_casters_);
+            Engine::getInstance(), atmosBaseRect, atmosDstRect, sceneW, sceneH, atmosphereTimeSec, shadow_casters_);
     }
     else if (earth_texture)
     {
@@ -480,7 +483,15 @@ void SubScene::drawBackground()
                     TextureManager::RenderInfo info;
                     if (!biome_kit_plan_) return info;
                     const Pointf world{float(p.x + atmosBaseRect.x), 2.0f * (y + atmosBaseRect.y)};
-                    info.c = atmosphere_.spriteLight(world, info.c, !ref.valid() || isHostSprite(ref));
+                    // Keep the board and reward legible beside the host, without making them emit light.
+                    const bool goSet = ref.pack == KysChess::BiomeKitPack::MountainSect
+                        && (ref.spriteId == KysChess::SectKitSprite::kStoneGoTable || ref.spriteId == KysChess::SectKitSprite::kStoneStool);
+                    const bool focal = !ref.valid() || isHostSprite(ref) || goSet
+                        || (hub && ix == hub->rewardAnchor.x && iy == hub->rewardAnchor.y);
+                    if (ref.pack == KysChess::BiomeKitPack::MountainCave)
+                        info.c = KysChess::BattleAtmosphere::caveRockLight(info.c, biome_kit_plan_->at(ix, iy).beaconWarmth);
+                    else if (!atmosphere_.selfLit(ref))
+                        info.c = atmosphere_.spriteLight(world, info.c, focal);
                     if (ref.valid()) info.animationPhase = ix * 3 + iy * 5;
                     return info;
                 };
@@ -556,7 +567,7 @@ void SubScene::drawBackground()
     Engine::getInstance()->renderTextureToMain("scene");
     Weather::getInstance()->draw();
 
-    if (KysChess::isChessHubSubMap(submap_id_) && isInputOwner())
+    if (hub && isInputOwner())
     {
         using namespace KysChess::ChessUiStyle;
         const auto pointer = PointerInput::instance().logicalPointerUiPosition();
@@ -570,58 +581,41 @@ void SubScene::drawBackground()
     }
 }
 
-Point SubScene::resolvePointerTile(UiPoint uiPosition, int refX, int refY) const
+Point SubScene::resolvePointerTile(UiPoint uiPosition, int refX, int refY)
 {
-    Point p = const_cast<SubScene*>(this)->getMousePosition(uiPosition, refX, refY);
-    std::optional<Point> hostPos;
-    int hostBh = 0;
-    std::optional<Point> tableCell;
-    if (!submap_info_)
-    {
-        if (const auto* hub = KysChess::findChessHubScene(submap_id_))
-        {
-            hostPos = hub->hostPos;
-            tableCell = Point{ hub->hostPos.x - 1, hub->hostPos.y + 1 };
-        }
-    }
-    else if (const auto* host = submap_info_->Event(0))
-    {
-        if (KysChess::resolveSubMapEventBiomeKitSprite(submap_id_, host->CurrentPic / 2).valid())
-        {
-            hostPos = Point{ host->X(), host->Y() };
-            hostBh = submap_info_->BuildingHeight(hostPos->x, hostPos->y) * (TILE_W / 18);
-        }
-    }
-    if (hostPos)
-    {
-        int uiW{}, uiH{};
-        Engine::getInstance()->getUISize(uiW, uiH);
-        if (uiW > 0 && uiH > 0)
-        {
-            const double sx = static_cast<double>(uiPosition.x) * (render_center_x_ * 2.0) / uiW;
-            const double sy = static_cast<double>(uiPosition.y) * (render_center_y_ * 2.0) / uiH;
-            const Point hostScreen = const_cast<SubScene*>(this)->getPositionOnRender(hostPos->x, hostPos->y, refX, refY);
-            const double hostBaseY = static_cast<double>(hostScreen.y - hostBh);
-            // Match Su Xinghe's centered torso/head on hostPos without stealing clicks from adjacent walkable tiles.
-            const bool hitHostVisual = sx >= hostScreen.x - 32 && sx <= hostScreen.x + 26
-                && sy >= hostBaseY - 102 && sy <= hostBaseY + 6;
-            if (hitHostVisual)
-            {
-                p = *hostPos;
-            }
-            else if (tableCell)
-            {
-                const Point tableScreen = const_cast<SubScene*>(this)->getPositionOnRender(tableCell->x, tableCell->y, refX, refY);
-                const bool hitTableVisual = sx >= tableScreen.x - 16 && sx <= tableScreen.x + 56
-                    && sy >= tableScreen.y - 58 && sy <= tableScreen.y + 14;
-                if (hitTableVisual)
-                {
-                    p = *tableCell;
-                }
-            }
-        }
-    }
+    const auto p = getMousePosition(uiPosition, refX, refY);
+    const auto* hub = KysChess::findChessHubScene(submap_id_);
+    if (!hub) return p;
+
+    int uiW{}, uiH{};
+    Engine::getInstance()->getUISize(uiW, uiH);
+    const double sx = uiPosition.x * (render_center_x_ * 2.0) / uiW;
+    const double sy = uiPosition.y * (render_center_y_ * 2.0) / uiH;
+    auto screen = [&](Point tile) {
+        auto pos = getPositionOnRender(tile.x, tile.y, refX, refY);
+        if (submap_info_) pos.y -= submap_info_->BuildingHeight(tile.x, tile.y) * (TILE_W / 18);
+        return pos;
+    };
+    const auto host = screen(hub->hostPos);
+    if (sx >= host.x - 32 && sx <= host.x + 26 && sy >= host.y - 102 && sy <= host.y + 6)
+        return hub->hostPos;
+
+    // Match the oval playing surface and narrow pedestal without taking clicks on the stool.
+    const auto table = screen(hub->goTablePos());
+    const double dx = sx - (table.x + 4), dy = sy - (table.y - 54);
+    if (dx * dx / (40 * 40) + dy * dy / (24 * 24) <= 1.0
+        || (std::abs(dx) <= 16 && dy >= 0 && dy <= 50))
+        return hub->goTablePos();
     return p;
+}
+
+void SubScene::approachGoTable(const KysChess::ChessHubSceneLayout& hub)
+{
+    const auto guest = hub.goGuestPos();
+    assert(canWalk(guest.x, guest.y));
+    FindWay(man_x_, man_y_, guest.x, guest.y);
+    const auto table = hub.goTablePos();
+    setMouseEventPoint(table.x, table.y);
 }
 
 void SubScene::updateHoverCursor(UiPoint uiPosition)
@@ -681,7 +675,11 @@ Widget::PointerResult SubScene::onPointerEvent(const PointerEvent& event)
     cursor_y_ = p.y;
     last_motion_pointer_ = event.uiPosition;
     way_que_.clear();
-    if (isCannotPassEvent(p.x, p.y))
+    if (const auto* hub = KysChess::findChessHubScene(submap_id_); hub && hub->isGoTarget(p))
+    {
+        approachGoTable(*hub);
+    }
+    else if (isCannotPassEvent(p.x, p.y))
     {
         if (calDistance(x, y, p.x, p.y) == 1)
         {
@@ -784,49 +782,31 @@ void SubScene::tryWalk(int x, int y)
 UiTask<bool> SubScene::checkEvent(UiFlow& ui, int x, int y, int tw)
 {
     getTowardsPosition(man_x_, man_y_, tw, &x, &y);
-    if (!submap_info_)
+    bool facingBoard = false;
+    if (tw != Towards_None)
     {
-        if (tw != Towards_None)
+        if (const auto* hub = KysChess::findChessHubScene(submap_id_))
         {
-            if (const auto* hub = KysChess::findChessHubScene(submap_id_))
+            // Keyboard and gamepad interaction from another side uses the same walk as a click.
+            if (hub->isGoTarget({x, y}))
             {
-                const bool hitHost = (x == hub->hostPos.x && y == hub->hostPos.y);
-                const bool hitTable = (x == hub->hostPos.x - 1 && y == hub->hostPos.y + 1);
-                if (hitHost || hitTable)
-                {
-                    step_ = 0;
-                    const bool handled = co_await chess_mod_->interact(ui, submap_id_);
-                    syncChessHubScene(true);
-                    co_return handled;
-                }
+                approachGoTable(*hub);
+                co_return true;
             }
-        }
-        co_return false;
-    }
-    int event_index_submap = submap_info_->EventIndex(x, y);
-    if (event_index_submap >= 0)
-    {
-        int id = 0;
-        if (tw != Towards_None)
-        {
-            id = submap_info_->Event(x, y)->Event1;
-            if (id > 0)
-            {
-                step_ = 0;
-            }
-        }
-        else
-        {
-            id = submap_info_->Event(x, y)->Event3;
-        }
-        if (id > 0)
-        {
-            const bool handled = co_await chess_mod_->interact(ui, submap_info_->ID);
-            syncChessHubScene(true);
-            co_return handled;
+            const auto guest = hub->goGuestPos();
+            const auto table = hub->goTablePos();
+            facingBoard = man_x_ == guest.x && man_y_ == guest.y && tw == calTowards(guest.x, guest.y, table.x, table.y);
         }
     }
-    co_return false;
+    if (!facingBoard)
+    {
+        const auto* event = submap_info_ ? submap_info_->Event(x, y) : nullptr;
+        if (!event || (tw == Towards_None ? event->Event3 : event->Event1) <= 0) co_return false;
+    }
+    if (tw != Towards_None) step_ = 0;
+    const bool handled = co_await chess_mod_->interact(ui, submap_id_);
+    syncChessHubScene(true);
+    co_return handled;
 }
 
 bool SubScene::isBuilding(int x, int y)
@@ -876,15 +856,7 @@ bool SubScene::isCanPassEvent1(int x, int y)
 
 bool SubScene::isCannotPassEvent(int x, int y)
 {
-    if (!submap_info_)
-    {
-        if (const auto* hub = KysChess::findChessHubScene(submap_id_))
-        {
-            return (x == hub->hostPos.x && y == hub->hostPos.y)
-                || (x == hub->hostPos.x - 1 && y == hub->hostPos.y + 1);
-        }
-        return false;
-    }
+    if (!submap_info_) return false;
     auto e = submap_info_->Event(x, y);
     if (e && (e->CannotWalk || isBuilding(x, y)))    // Checking isBuilding here might not be right.
     {
@@ -1150,22 +1122,12 @@ UiTask<void> SubScene::initialize(UiFlow ui)
     // Font::getTextDrawSize(submap_info_->Name) / 2 * 12, 100);
 
     const bool newChessGame = co_await view.chess_mod_->onSubSceneEntrance(ui, view.submap_id_);
-    if (KysChess::isChessHubSubMap(view.submap_id_))
+    if (const auto* hub = KysChess::findChessHubScene(view.submap_id_))
     {
         view.syncChessHubScene(!newChessGame);
         if (newChessGame && view.submap_info_)
         {
-            // Event 0 on Leigu Mountain is Su Xinghe; walk next to him via existing pathfinding, then open preparation.
-            const auto* host = view.submap_info_->Event(0);
-            assert(host && host->Event1 > 0);
-            const int hostX = view.submap_info_->Event(0)->X(), hostY = view.submap_info_->Event(0)->Y();
-            view.FindWay(view.man_x_, view.man_y_, hostX, hostY);
-            std::erase_if(view.way_que_, [=](const Point& point)
-                          {
-                              return point.x == hostX && point.y == hostY;
-                          });
-            assert(!view.way_que_.empty());
-            view.setMouseEventPoint(hostX, hostY);
+            view.approachGoTable(*hub);
         }
         else
         {

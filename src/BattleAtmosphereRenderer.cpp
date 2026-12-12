@@ -1,21 +1,13 @@
 #include "BattleAtmosphereRenderer.h"
 
+#include <cassert>
+
 void BattleAtmosphereRenderer::configure(
     const KysChess::ChessBattlefieldDefinition& battlefield,
     KysChess::BiomeThemeOverride theme,
     bool milestone)
 {
-    const int effectiveId = (battlefield.biomeArchetype == KysChess::ChessBattlefieldBiomeArchetype::MountainCave) ? 16
-        : (battlefield.biomeArchetype == KysChess::ChessBattlefieldBiomeArchetype::PalaceCourtyard) ? 23
-        : battlefield.id;
-    const int key = effectiveId * 64 + static_cast<int>(theme) * 2 + (milestone ? 1 : 0);
-    if (battlefield_id_ == key && !textures_dirty_)
-    {
-        return;
-    }
-    battlefield_id_ = key;
     profile_ = KysChess::BattleAtmosphere::profileForBattlefield(battlefield, theme, milestone);
-    textures_dirty_ = true;
     invalidateShadows();
 }
 
@@ -24,14 +16,7 @@ void BattleAtmosphereRenderer::configureSubMap(
     KysChess::BiomeThemeOverride theme,
     bool milestone)
 {
-    const int key = -100000 - (submapId * 64 + static_cast<int>(theme) * 2 + (milestone ? 1 : 0));
-    if (battlefield_id_ == key && !textures_dirty_)
-    {
-        return;
-    }
-    battlefield_id_ = key;
     profile_ = KysChess::BattleAtmosphere::profileForSubMap(submapId, theme, milestone);
-    textures_dirty_ = true;
     invalidateShadows();
 }
 
@@ -83,20 +68,6 @@ void BattleAtmosphereRenderer::ensureResources(Engine* engine)
             KysChess::BattleAtmosphere::kWeatherAtlasH,
             KysChess::BattleAtmosphere::generateWeatherAtlasRgba(),
             BLENDMODE_BLEND);
-    }
-    if (textures_dirty_)
-    {
-        cloud_rgba_ = profile_.enableCloudShadows
-            ? KysChess::BattleAtmosphere::generateCloudShadowRgba(profile_) : std::vector<std::uint8_t>{};
-        cloud_shadow_tex_ = profile_.enableCloudShadows
-            ? createRgbaTexture(
-                engine,
-                KysChess::BattleAtmosphere::kCloudTextureSize,
-                KysChess::BattleAtmosphere::kCloudTextureSize,
-                cloud_rgba_,
-                BLENDMODE_MOD)
-            : TexturePtr{ nullptr, SDL_DestroyTexture };
-        textures_dirty_ = false;
     }
 }
 
@@ -257,13 +228,12 @@ void BattleAtmosphereRenderer::resolveAndCompositeShadowBuffer(
 
 void BattleAtmosphereRenderer::drawGroundLightingShared(
     Engine* engine,
-    const KysChess::BiomeKitScenePlan* plan,
     int viewW,
     int viewH,
     double timeSeconds,
     bool hasSilhouettes,
     std::span<const KysChess::BattlePaperSilhouetteCaster> paperCasters,
-    const auto& appendQuads, const auto& drawSilhouettes)
+    const auto& appendQuads, const auto& drawSilhouettes, const auto& drawAmbient)
 {
     if (!engine || viewW <= 0 || viewH <= 0)
     {
@@ -271,18 +241,24 @@ void BattleAtmosphereRenderer::drawGroundLightingShared(
     }
     ensureResources(engine);
 
+    assert(shadow_key_);
+    const auto& plan = *shadow_key_->plan;
+    if (ambient_rgba_.empty())
+    {
+        // The same renderer can load different generated plans with the same theme.
+        // Rebuild on map changes, never on camera movement or animation.
+        using namespace KysChess;
+        ambient_rgba_ = profile_.indoorFill
+            ? BattleAtmosphere::generateRoomLightRgba(plan, *profile_.indoorFill,
+                profile_.preset == BattleAtmospherePreset::TreasureCavern)
+            : BattleAtmosphere::generateCloudShadowRgba(profile_);
+        ambient_tex_ = createRgbaTexture(engine, BattleAtmosphere::kAmbientTextureSize,
+            BattleAtmosphere::kAmbientTextureSize, ambient_rgba_, BLENDMODE_MOD);
+    }
     shadow_buffer_active_ = false;
     const auto dyn = KysChess::BattleAtmosphere::evaluateDynamicState(profile_, timeSeconds);
     shadow_tint_ = KysChess::BattleAtmosphere::computeDynamicShadowTint(profile_, dyn.sunlightFactor);
-    clouds_ = KysChess::BattleAtmosphere::cloudLayer(profile_, timeSeconds, dyn.cloudCover);
-
-    // Light the surface first so the same shadows attenuate both paint and sunlight.
-    if (profile_.sunShaftCount > 0 && profile_.sunShaftAlpha > 0 && sun_shaft_tex_)
-    {
-        KysChess::BattleAtmosphere::buildSunShaftQuads(profile_, timeSeconds, ground_quads_);
-        appendQuads(0.90f, 4);
-        engine->renderTexturedGeometry(sun_shaft_tex_.get(), vertices_, indices_);
-    }
+    ambient_ = KysChess::BattleAtmosphere::ambientLayer(profile_, timeSeconds, dyn.cloudCover);
 
     // Non-stacking directional ground shadows, multiplied once via SDL_BLENDMODE_MOD.
     const bool hasWallsOrFallback = !cast_shadows_.empty() && soft_shadow_tex_;
@@ -334,6 +310,28 @@ void BattleAtmosphereRenderer::drawGroundLightingShared(
         if (!shadow_buffer_active_) drawGroundShadows(false);
     }
 
+    // Tint static and animated terrain together, before local emission. Lamps illuminate
+    // even the shaded side of their own posts, but stay beneath fog, feet and effects.
+    drawAmbient();
+    if (soft_shadow_tex_)
+    {
+        KysChess::BattleAtmosphere::buildStageLights(cast_shadows_, profile_, timeSeconds, ground_quads_, stage_shafts_);
+        KysChess::BattleAtmosphere::appendBeaconPools(plan, shadow_key_->layout, profile_, timeSeconds, ground_quads_);
+        if (!ground_quads_.empty())
+        {
+            appendQuads(.9f, 4);
+            SDL_SetTextureBlendMode(soft_shadow_tex_.get(), SDL_BLENDMODE_ADD);
+            engine->renderTexturedGeometry(soft_shadow_tex_.get(), vertices_, indices_);
+            SDL_SetTextureBlendMode(soft_shadow_tex_.get(), SDL_BLENDMODE_BLEND);
+        }
+        if (sun_shaft_tex_ && !stage_shafts_.empty())
+        {
+            ground_quads_.swap(stage_shafts_);
+            appendQuads(.9f, 4);
+            engine->renderTexturedGeometry(sun_shaft_tex_.get(), vertices_, indices_);
+        }
+    }
+
     // Subtle sole grounding crease in Paper 2.5D so characters remain readable inside deep wall shadows.
     if (soft_shadow_tex_ && !paperCasters.empty())
     {
@@ -355,24 +353,10 @@ void BattleAtmosphereRenderer::drawGroundLightingShared(
             }
         }
     }
-
-    // Cavern warm flickering torchlight pools on floor (SDL_BLENDMODE_ADD) — shaded by fog pass right after.
-    if (profile_.enableCavernTorches && soft_shadow_tex_)
-    {
-        KysChess::BattleAtmosphere::buildCavernTorchQuads(plan, timeSeconds, ground_quads_);
-        appendQuads(0.90f, 6);
-        if (!indices_.empty())
-        {
-            SDL_SetTextureBlendMode(soft_shadow_tex_.get(), SDL_BLENDMODE_ADD);
-            engine->renderTexturedGeometry(soft_shadow_tex_.get(), vertices_, indices_);
-            SDL_SetTextureBlendMode(soft_shadow_tex_.get(), SDL_BLENDMODE_BLEND);
-        }
-    }
 }
 
 void BattleAtmosphereRenderer::drawClassicGroundLighting(
     Engine* engine,
-    const KysChess::BiomeKitScenePlan* plan,
     const Rect& baseRect0,
     const Rect& rect1,
     int viewW,
@@ -389,7 +373,6 @@ void BattleAtmosphereRenderer::drawClassicGroundLighting(
 
     drawGroundLightingShared(
         engine,
-        plan,
         viewW,
         viewH,
         timeSeconds,
@@ -458,21 +441,20 @@ void BattleAtmosphereRenderer::drawClassicGroundLighting(
                     SDL_SetTextureBlendMode(soft_shadow_tex_.get(), SDL_BLENDMODE_BLEND);
                 }
             }
+        },
+        [&] {
+            if (!ambient_tex_) return;
+            vertices_.clear();
+            indices_.clear();
+            KysChess::BattleAtmosphere::appendAmbientGeometry(
+                ambient_, float(baseRect0.w), float(baseRect0.h), baseX, baseY, vertices_, indices_);
+            for (auto& vertex : vertices_)
+            {
+                vertex.position.x += dstX;
+                vertex.position.y += dstY;
+            }
+            engine->renderTexturedGeometry(ambient_tex_.get(), vertices_, indices_);
         });
-
-    if (cloud_shadow_tex_)
-    {
-        vertices_.clear();
-        indices_.clear();
-        KysChess::BattleAtmosphere::appendCloudShadowGeometry(
-            clouds_, float(baseRect0.w), float(baseRect0.h), baseX, baseY, vertices_, indices_);
-        for (auto& vertex : vertices_)
-        {
-            vertex.position.x += dstX;
-            vertex.position.y += dstY;
-        }
-        engine->renderTexturedGeometry(cloud_shadow_tex_.get(), vertices_, indices_);
-    }
 
     // Subtle under-sole grounding crease in Classic 2D screen space for characters standing inside deep wall/cloud shade.
     if (soft_shadow_tex_ && !silhouetteCasters.empty())
@@ -493,11 +475,12 @@ void BattleAtmosphereRenderer::drawClassicGroundLighting(
 
 void BattleAtmosphereRenderer::drawPaperGroundLighting(
     Engine* engine,
-    const KysChess::BiomeKitScenePlan* plan,
     const Camera& camera,
     int viewW,
     int viewH,
     double timeSeconds,
+    std::span<const GroundReceiver> receivers,
+    std::span<const int> groundIndices,
     std::span<const KysChess::BattlePaperSilhouetteCaster> silhouetteCasters)
 {
     const float fw = static_cast<float>(viewW);
@@ -508,7 +491,6 @@ void BattleAtmosphereRenderer::drawPaperGroundLighting(
 
     drawGroundLightingShared(
         engine,
-        plan,
         viewW,
         viewH,
         timeSeconds,
@@ -584,6 +566,14 @@ void BattleAtmosphereRenderer::drawPaperGroundLighting(
                     flushPaperSilhouetteBatch();
                 }
             }
+        },
+        [&] {
+            // Reuse the terrain projection and horizon fade, never tint the sky or cached mesh.
+            if (groundIndices.empty()) return;
+            vertices_.clear();
+            for (const auto& p : receivers)
+                vertices_.push_back({p.screen, ambient_.sample(ambient_rgba_, p.world, p.opacity), {}});
+            engine->renderColoredMesh(vertices_, groundIndices, BLENDMODE_MOD);
         });
 }
 
@@ -594,8 +584,7 @@ void BattleAtmosphereRenderer::drawSceneOverlay(
     float worldOriginX,
     float worldOriginY,
     double timeSeconds,
-    std::optional<Rect> clipRect,
-    const Camera* camera)
+    std::optional<Rect> clipRect)
 {
     if (!engine || viewW <= 0 || viewH <= 0)
     {
@@ -625,19 +614,6 @@ void BattleAtmosphereRenderer::drawSceneOverlay(
 
     const float fw = static_cast<float>(viewW);
     const float fh = static_cast<float>(viewH);
-
-    // Sweeping diagonal aerial sunbeams (SDL_BLENDMODE_ADD) — 1 batched draw call.
-    if (profile_.aerialRayCount > 0 && profile_.aerialRayAlpha > 0 && sun_shaft_tex_)
-    {
-        vertices_.clear();
-        indices_.clear();
-        KysChess::BattleAtmosphere::appendAerialSunRayGeometry(
-            profile_, fw, fh, worldOriginX, worldOriginY, timeSeconds, vertices_, indices_, camera);
-        if (!indices_.empty())
-        {
-            engine->renderTexturedGeometry(sun_shaft_tex_.get(), vertices_, indices_);
-        }
-    }
 
     // Lightweight biome weather particles (leaves, snow, incense, mountain rain streaks) — 1 batched draw call.
     if (profile_.particleCount > 0 && weather_atlas_tex_)
