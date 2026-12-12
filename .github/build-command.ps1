@@ -94,17 +94,19 @@ if ($exitCode -eq 0 -and $Target -contains 'kys_tests') {
         $exitCode = 3
     } else {
         $repositoryRoot = Split-Path -Parent $PSScriptRoot
-        Write-Host "Running chess effect schema consumer tests..."
         Push-Location $repositoryRoot
         try {
-            & $python.Source .\tests\test_chess_effect_schemas.py -v
-            $schemaTestExitCode = $LASTEXITCODE
+            foreach ($pattern in 'test_chess_effect_schemas.py', 'test_biome_kit*.py') {
+                Write-Host "Running Python tests matching $pattern..."
+                & $python.Source -m unittest discover -s tests -p $pattern -v
+                if ($LASTEXITCODE -ne 0) {
+                    $exitCode = $LASTEXITCODE
+                    Write-Error "Tests matching $pattern failed with code $exitCode. Install dependencies with: python -m pip install -r requirements-test.txt"
+                    break
+                }
+            }
         } finally {
             Pop-Location
-        }
-        if ($schemaTestExitCode -ne 0) {
-            Write-Error "Chess effect schema consumer tests failed with code $schemaTestExitCode. Install test dependencies with: python -m pip install -r requirements-test.txt"
-            $exitCode = $schemaTestExitCode
         }
     }
 }
