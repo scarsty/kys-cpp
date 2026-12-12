@@ -57,16 +57,6 @@ void applyAttackContext(BattleGameplayEvent& gameplay, const BattleAttackState& 
     }
 }
 
-BattleVisualEvent toProjectileSpawnPresentationEvent(
-    const BattleAttackState& world,
-    int attackId)
-{
-    BattleVisualEvent presentation;
-    presentation.type = BattleVisualEventType::ProjectileSpawned;
-    applyAttackContext(presentation, world, attackId);
-    return presentation;
-}
-
 }  // namespace
 
 void appendVisualEvents(
@@ -109,7 +99,7 @@ void appendVisualEvents(
     case BattleAttackEventType::Hit:
         presentation.type = BattleVisualEventType::ProjectileHit;
         presentation.targetUnitId = event.unitId;
-        presentation.position = event.payload.position;
+        presentation.position = event.projectileContact.value_or(event.payload.position);
         presentation.impactEffectSoundId = event.payload.skillEffectId;
         if (event.isScriptedImpact())
         {
@@ -162,7 +152,11 @@ void appendVisualEvents(
     }
     if (event.type == BattleAttackEventType::Bounce)
     {
-        append(toProjectileSpawnPresentationEvent(world, event.otherAttackId));
+        BattleVisualEvent hop;
+        hop.type = BattleVisualEventType::ProjectileSpawned;
+        hop.bounceSpawn = true;
+        applyAttackContext(hop, world, event.otherAttackId);
+        append(std::move(hop));
     }
 }
 

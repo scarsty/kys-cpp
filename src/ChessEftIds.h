@@ -27,6 +27,10 @@ enum Id : int
     EFT_DEFAULT_WUGONG = 241,
     EFT_BLADE_PROJECTILE = 253,
     EFT_SHIELD_BLAST_VFX = 297,
+    EFT_THUNDER_SWORD = 338,
+    EFT_BAMBOO_STAFF = 382,
+    EFT_HU_BLADE = 386,
+    EFT_GO_STONES = 394,
     EFT_TIGER_BLADE = 465,
 };
 } // namespace KysChess

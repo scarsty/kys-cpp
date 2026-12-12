@@ -18,6 +18,9 @@ inline constexpr BattleOperationType battleSkillOperation(BattleAttackForm form)
     return form == BattleAttackForm::Melee ? BattleOperationType::Melee : BattleOperationType::RangedProjectile;
 }
 
+// Three visible travel steps per targeted hop at double playback speed.
+inline constexpr int BattleChainTravelFrames = 6;
+
 struct BattleConductionConfig
 {
     int bounceCount = 2;

@@ -10,11 +10,11 @@
 #include <set>
 #include <string>
 #include <string_view>
-#include <vector>
 
 namespace KysChess { class ChessGameContent; }
 
 enum class BattleVfxPhase { Cast, Flight, Impact, Dissipate, Strike };
+enum class BattleVfxShadow { None, Shaft, Blade };
 
 enum class BattleCommonVfx
 {
@@ -67,6 +67,11 @@ struct BattleVfxProfile
     BattleVfxClip dissipate;
     std::optional<BattleVfxClip> strike;
     std::optional<BattleVfxClip> wave;
+    std::optional<BattleVfxClip> link;
+    std::optional<BattleVfxClip> spark;
+    // Omit to point along the bolt. Zero holds a symbol upright in both cameras.
+    std::optional<float> sparkTurns;
+    BattleVfxShadow shadow{};
 };
 
 struct BattleCommonVfxPackage
@@ -114,24 +119,25 @@ constexpr float battleFormVfxScale(KysChess::Battle::BattleAttackForm form)
     }
 }
 
-struct BattleVfxStroke
-{
-    Pointf from;
-    Pointf to;
-    KysChess::Battle::BattlePresentationColor color;
-    float width = 1.0f;
-};
-
-using BattleVfxGeometry = std::vector<BattleVfxStroke>;
-
-BattleVfxGeometry battleConductionGeometry(Pointf from, Pointf to, int frame, int seed,
-    KysChess::Battle::BattlePresentationColor color, float alpha = 1);
-
 struct BattleVfxProjection
 {
     Pointf anchor;
     float angle{};
     float scale = 1.0f;
+};
+
+using BattleVfxProjector = std::function<std::optional<BattleVfxProjection>(Pointf, Pointf)>;
+
+struct BattleConductionPath
+{
+    Pointf from, to;
+    float head, tail;
+    bool flip;
+
+    Pointf at(float t) const
+    {
+        return from + (to - from) * t;
+    }
 };
 
 struct BattleVfxSprite
@@ -147,14 +153,5 @@ struct BattleVfxSprite
 // Resolve martial-art visual and hit-SFX config at the GUI boundary; simulation resolution data stays unchanged.
 void mapBattleWugongVisuals(KysChess::Battle::BattlePresentationFrame& frame,
     const KysChess::ChessGameContent& content);
-
-namespace BattleVfxShapes
-{
-void line(BattleVfxGeometry& out, Pointf from, Pointf to,
-    KysChess::Battle::BattlePresentationColor color, float width = 1.0f, float alpha = 1.0f);
-void arc(BattleVfxGeometry& out, Pointf center, float radiusX, float radiusY,
-    float start, float sweep, KysChess::Battle::BattlePresentationColor color,
-    float width = 1.0f, float alpha = 1.0f);
-}
 
 #endif // KYS_SRC_BATTLE_WUGONG_VFX_H

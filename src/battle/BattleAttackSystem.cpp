@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <cassert>
+#include <cmath>
 #include <utility>
 #include <vector>
 
@@ -32,6 +33,21 @@ void applyAttackInstance(BattleAttackEvent& event, const BattleAttackInstance& a
 bool canResolveContactFromDefeatedSource(const BattleAttackPayload& attack)
 {
     return isProjectileOperation(attack.operationType);
+}
+
+Pointf projectileEntryPoint(Pointf start, Pointf end, Pointf center, double radius)
+{
+    // The fixed-point sweep already confirmed the hit. Intersect its path
+    // with the target circle without feeding floating-point rounding back
+    // into the combat decision. A shot starting inside hits immediately.
+    const auto step = end - start;
+    const auto toTarget = center - start;
+    const double lengthSq = double(step.x) * step.x + double(step.y) * step.y;
+    const double outside = double(toTarget.x) * toTarget.x + double(toTarget.y) * toTarget.y - radius * radius;
+    if (outside <= 0 || lengthSq == 0) return start;
+    const double along = double(toTarget.x) * step.x + double(toTarget.y) * step.y;
+    const double root = std::sqrt(std::max(0., along * along - lengthSq * outside));
+    return start + step * static_cast<float>(std::clamp((along - root) / lengthSq, 0., 1.));
 }
 
 }  // namespace
@@ -64,6 +80,12 @@ BattleAttackEvent BattleAttackState::makeHitEvent(
     {
         event.payload.position = target.motion.position;
     }
+    else if (attack.state.attackForm == BattleAttackForm::Ranged
+        && attack.state.delivery == BattleAttackDelivery::projectile())
+    {
+        event.projectileContact = projectileEntryPoint(
+            attack.previousPosition, attack.state.position, target.motion.position, hitRadius);
+    }
     if (attack.state.attackForm == BattleAttackForm::Chain && attack.hitUnitIds.empty()
         && attack.provenance.cast.ultimate && attack.provenance.mainProjectile
         && attack.state.reflectionLineage == BattleAttackReflectionLineageKind::Ordinary)
@@ -93,6 +115,13 @@ std::optional<BattleAttackEvent> BattleAttackState::dequeueNextContact(
         return hit;
     }
     return std::nullopt;
+}
+
+void BattleAttackPayload::aimChainAt(Pointf target)
+{
+    assert(attackForm == BattleAttackForm::Chain);
+    totalFrame = BattleChainTravelFrames;
+    velocity = (target - position) * (1.f / totalFrame);
 }
 
 double BattleAttackPayload::derivedProjectileSpeed() const
@@ -842,6 +871,11 @@ bool BattleAttackState::canContactTarget(
         return battleWaveContacts(attack.state.attackForm, attack.state.travelOrigin, attack.state.velocity,
             previousRadius, radius, static_cast<float>(waveTargetRadius), target.motion.position, tagConfig.fan.slope);
     }
+    // A short hop can start inside the hit radius. Resolve targeted chains only
+    // on arrival, keeping swept contacts for attacks that pierce along the way.
+    if (attack.state.attackForm == BattleAttackForm::Chain && !attack.state.through
+        && attack.state.preferredTargetUnitId >= 0 && attack.frame < attack.state.totalFrame)
+        return false;
     return battlePointSegmentWithinRadius(
         target.motion.position,
         attack.previousPosition,
@@ -974,7 +1008,7 @@ BattleAttackInstance BattleAttackState::makeBounceAttack(
     bounce.state.bounceDamageReductionPct = std::min(100,
         source.state.bounceDamageReductionPct + source.state.bounceDamageReductionPerBouncePct);
 
-    // Bounces travel as two-frame chain segments; target selection, reflection, hit provenance, and bonus damage still go through standard resolution.
+    // Native and bonus bounces use the same travel clock as the initial cast.
     bounce.contactQueue.clear();
     bounce.state.delivery = BattleAttackDelivery::projectile();
     bounce.state.attackForm = BattleAttackForm::Chain;
@@ -982,8 +1016,7 @@ BattleAttackInstance BattleAttackState::makeBounceAttack(
     bounce.state.travelOrigin = hitTarget.motion.position;
     bounce.state.position = hitTarget.motion.position;
     bounce.previousPosition = bounce.state.position;
-    bounce.state.velocity = (nextTarget.motion.position - bounce.state.position) * .5f;
-    bounce.state.totalFrame = 2;
+    bounce.state.aimChainAt(nextTarget.motion.position);
     return bounce;
 }
 

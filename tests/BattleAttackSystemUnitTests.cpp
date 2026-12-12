@@ -197,6 +197,32 @@ TestAttackWorld attackWorld()
 }
 }  // namespace
 
+TEST_CASE("Ranged hit visuals use each swept entry point without moving the combat projectile", "[battle][attack]")
+{
+    auto world = attackWorld();
+    world.hitRadius = 5;
+    auto units = runtimeUnits({unit(1, 0, -30, 0), unit(2, 1, 3, 0), unit(3, 1, 30, 3), unit(4, 1, 80, -5)});
+    auto shot = attack(10, 1, 0, 0);
+    shot.state.attackForm = BattleAttackForm::Ranged;
+    shot.state.velocity = {100, 0};
+    shot.state.through = true;
+    world.addAttack(std::move(shot));
+    const auto events = world.tick(units);
+    std::vector<BattleVisualEvent> contacts;
+    for (const auto& event : events)
+    {
+        if (event.type != BattleAttackEventType::Hit) continue;
+        CHECK(event.payload.position.x == 100);
+        CHECK(toGameplayEvent(event, world).position.x == 100);
+        appendVisualEvents(event, world, 1, contacts);
+    }
+    REQUIRE(contacts.size() == 3);
+    CHECK(contacts[0].position.x == 0);
+    CHECK(contacts[1].position.x == Catch::Approx(26));
+    CHECK(contacts[2].position.x == Catch::Approx(80));
+    for (const auto& hit : contacts) CHECK(hit.position.y == 0);
+}
+
 TEST_CASE("Qi fronts contact every enemy swept in the fan once", "[battle][attack][wave]")
 {
     auto world = attackWorld();
@@ -417,6 +443,7 @@ TEST_CASE("Effect-added bounces resolve as secondary hits after native chain hop
     SECTION("Native chain extended by bonus bounces")
     {
         request.initial.attackForm = BattleAttackForm::Chain;
+        request.initial.aimChainAt({20, 0});
         request.initial.bounces.native = 2;
         expectedMainHits = { true, true, true, false, false };
     }
@@ -427,7 +454,7 @@ TEST_CASE("Effect-added bounces resolve as secondary hits after native chain hop
     const auto units = runtimeUnits({ unit(1, 0, 0, 0), unit(2, 1, 20, 0),
         unit(3, 1, 80, 0), unit(4, 1, 140, 0), unit(5, 1, 200, 0), unit(6, 1, 260, 0) });
     std::vector<bool> mainHits;
-    for (int frame = 0; frame < 12; ++frame)
+    for (int frame = 0; frame < 5 * BattleChainTravelFrames; ++frame)
     {
         for (const auto& event : world.tick(units))
         {
@@ -1097,7 +1124,7 @@ TEST_CASE("BattleAttackSystem_BounceSpawnsTrackingProjectileAtNearestEligibleTar
     CHECK(bounce.state.requirePreferredTarget);
     CHECK_FALSE(bounce.state.track);
     CHECK(bounce.state.attackForm == BattleAttackForm::Chain);
-    CHECK(bounce.state.totalFrame == 2);
+    CHECK(bounce.state.totalFrame == BattleChainTravelFrames);
     CHECK_FALSE(bounce.state.through);
     CHECK(bounce.state.bounces.native == 1);
     CHECK(bounce.state.bounceDamageReductionPct == 25);
@@ -1173,17 +1200,19 @@ TEST_CASE("Conduction bounce deductions use the original basis", "[battle][attac
     auto projectile = attack(10, 1, 0, 0);
     projectile.state.attackForm = BattleAttackForm::Chain;
     projectile.state.bounceDamageReductionPerBouncePct = ultimate ? 15 : 25;
-    projectile.state.velocity = {10, 0, 0};
+    projectile.state.preferredTargetUnitId = 2;
+    projectile.state.aimChainAt({20, 0});
     projectile.state.bounces.native = 3;
     projectile.state.bounceRange = 70;
     projectile.state.bounceChancePct = 100;
     world.addAttack(std::move(projectile), {.cast = {.ultimate = ultimate}});
     std::vector<int> reductions;
     std::vector<int> strengths;
-    for (int frame = 0; frame < 10; ++frame)
+    for (int frame = 1; frame <= 4 * BattleChainTravelFrames; ++frame)
         for (const auto& event : world.tick(units))
             if (event.type == BattleAttackEventType::Hit)
             {
+                CHECK(frame == (int(reductions.size()) + 1) * BattleChainTravelFrames);
                 reductions.push_back(event.payload.bounceDamageReductionPct);
                 strengths.push_back(event.payload.strengthPct);
             }

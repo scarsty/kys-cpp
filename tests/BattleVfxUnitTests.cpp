@@ -1,10 +1,13 @@
 #include "BattleWugongVfx.h"
+#include "BattleSceneRenderMath.h"
+#include "BattlePresentationEffects.h"
 #include "BattleStatusVfx.h"
 #include "ChessEftIds.h"
 #include "ChessGameContent.h"
 #include "battle/BattleWaveGeometry.h"
 
 #include <catch2/catch_test_macros.hpp>
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <string>
@@ -85,6 +88,18 @@ TEST_CASE("Self-contained VFX package JSON parses phases, optional wave, light c
     REQUIRE(profile);
     CHECK(profile->id == 241);
     CHECK_FALSE(profile->signature);
+    CHECK(profile->shadow == BattleVfxShadow::None);
+    std::string solid(kSampleWugongJson);
+    solid.insert(1, R"("shadow":"shaft",)");
+    const auto shaft = parseBattleVfxProfile(241, solid);
+    REQUIRE(shaft);
+    CHECK(shaft->shadow == BattleVfxShadow::Shaft);
+    solid.replace(solid.find("shaft"), 5, "blade");
+    const auto blade = parseBattleVfxProfile(241, solid);
+    REQUIRE(blade);
+    CHECK(blade->shadow == BattleVfxShadow::Blade);
+    solid.replace(solid.find("blade"), 5, "invalid");
+    CHECK_FALSE(parseBattleVfxProfile(241, solid));
     CHECK(profile->color.r == 166);
     CHECK(profile->color.g == 148);
     CHECK(profile->color.b == 121);
@@ -97,7 +112,21 @@ TEST_CASE("Self-contained VFX package JSON parses phases, optional wave, light c
     REQUIRE(profile->wave);
     CHECK(profile->wave->start == 52);
     CHECK(profile->wave->count == 16);
-    CHECK(battleWugongClip(*profile, BattleVfxPhase::Strike).start == profile->impact.start);
+    CHECK(battleWugongClip(*profile, BattleVfxPhase::Strike).start == profile->flight.start);
+    CHECK_FALSE(profile->link);
+    std::string linked(kSampleWugongJson);
+    linked.insert(linked.find("\"wave\""), R"("link": {"start": 68, "count": 1},)");
+    CHECK_FALSE(parseBattleVfxProfile(EFT_GO_STONES, linked, 68));
+    const auto chain = parseBattleVfxProfile(EFT_GO_STONES, linked, 69);
+    REQUIRE(chain);
+    REQUIRE(chain->link);
+    CHECK(chain->link->start == 68);
+    linked.insert(linked.find("\"wave\""), R"("spark": {"start": 69, "count": 1},)");
+    CHECK_FALSE(parseBattleVfxProfile(EFT_GO_STONES, linked, 69));
+    const auto withSpark = parseBattleVfxProfile(EFT_GO_STONES, linked, 70);
+    REQUIRE(withSpark);
+    REQUIRE(withSpark->spark);
+    CHECK(withSpark->spark->start == 69);
     CHECK(std::abs(battleWugongBodyLength(*profile) - 148.0f * 0.54f) < 0.01f);
 
     CHECK_FALSE(parseBattleVfxProfile(241, "{}"));
@@ -246,6 +275,142 @@ TEST_CASE("Rendered wave front follows the same radial and fan contact geometry"
         origin + Pointf{-180, 0}, fanSlope));
     CHECK_FALSE(battleWaveContacts(BattleAttackForm::Fan, origin, {1, 0}, 175, 185, 1,
         origin + Pointf{140, 110}, fanSlope));
+}
+
+TEST_CASE("A chain bolt carries its light into a single handoff then leaves a fading trace", "[battle][vfx]")
+{
+    BattleAttackEffect link;
+    link.AttackForm = BattleAttackForm::Chain;
+    link.TotalFrame = BattleChainTravelFrames + BattleConductionFadeFrames;
+    link.VisualEffectId = EFT_GO_STONES;
+    link.VisualAttackId = 2;
+    link.TravelOrigin = {40, 50};
+    link.TravelTarget = {230, 80};
+    const BattleVfxProjector project = [](Pointf p, Pointf) {
+        return BattleVfxProjection{{p.x, p.y * .5f - p.z}, 0, 1};
+    };
+    BattleSceneRenderMath::ConductionMesh mesh;
+    link.Pos = link.TravelOrigin;
+    CHECK(battleConductionPath(link).head == 0);
+    link.ImpactPosition = link.TravelTarget;
+    for (link.Frame = 1; link.Frame < link.TotalFrame; ++link.Frame)
+    {
+        CAPTURE(link.Frame);
+        const float progress = std::min(1.f, float(link.Frame) / BattleChainTravelFrames);
+        link.Pos = link.TravelOrigin + (link.TravelTarget - link.TravelOrigin) * progress;
+        if (progress == 1) link.ImpactFrames = BattleImpactLightFrames - (link.Frame - BattleChainTravelFrames);
+        const auto path = battleConductionPath(link);
+        CHECK(path.tail < path.head);
+        CHECK(std::abs(path.head - progress) < .001f);
+        std::vector<BattleFogLight> lights;
+        appendBattleAttackLights(lights, link, link.Pos);
+        if (link.Frame < BattleChainTravelFrames + 3)
+        {
+            REQUIRE(lights.size() == 1);
+            CHECK((lights.front().position - path.at(path.head)).norm() < .01f);
+        }
+        else
+        {
+            CHECK(lights.empty());
+        }
+        CHECK((path.tail > 0) == (link.Frame > BattleChainTravelFrames));
+        REQUIRE(mesh.build(path, project, {12, 20}, {192, 40}, 28, 255));
+        const auto tip = project(path.at(path.head), {})->anchor;
+        const int anchor = mesh.Steps * 2;
+        const auto a = mesh.destination[anchor], b = mesh.destination[anchor + 1];
+        CHECK((Pointf{a.x + b.x, a.y + b.y} * .5f - tip).norm() < .01f);
+        CHECK(mesh.source[anchor].x == 204);
+        CHECK(mesh.source.back().x == 204);
+        CHECK(mesh.source.back().y == 60);
+        CHECK(std::abs(mesh.source.front().x - (12 + 192 * path.tail)) < .01f);
+        CHECK(mesh.colors.front().a == 0);
+        CHECK(mesh.colors[anchor].a == 255);
+    }
+
+    link.Frame = BattleChainTravelFrames;
+    link.VisualAttackId++;
+    link.ImpactFrames = BattleImpactLightFrames;
+    link.HasLaunchPose = true;
+    link.LaunchMuzzle = {68, 50};
+    const auto instant = battleConductionPath(link);
+    CHECK(instant.head == 1);
+    CHECK(instant.from.x == link.LaunchMuzzle.x);
+    CHECK(instant.from.z == BattleQiHeight);
+    const BattleVfxProjector clipped = [](Pointf p, Pointf) -> std::optional<BattleVfxProjection> {
+        if (p.x > 110 && p.x < 170) return {};
+        return BattleVfxProjection{p};
+    };
+    REQUIRE(mesh.build(instant, project, {}, {192, 40}, 28, 255));
+    CHECK(mesh.source.back().y == 0);
+    CHECK_FALSE(mesh.build(instant, clipped, {}, {192, 40}, 28, 255));
+    link.HasLaunchPose = false;
+    link.ImpactPosition = link.TravelTarget = link.TravelOrigin;
+    CHECK_FALSE(mesh.build(battleConductionPath(link), project, {}, {192, 40}, 28, 255));
+}
+
+TEST_CASE("Double speed preserves landed strokes on either spawn step without slowing combat cues", "[battle][vfx]")
+{
+    for (bool secondStepSpawn : {false, true})
+    {
+        CAPTURE(secondStepSpawn);
+        BattleAttackEffect link;
+        link.AttackForm = BattleAttackForm::Chain;
+        link.TotalFrame = BattleConductionFadeFrames;
+        link.ImpactFrames = BattleImpactLightFrames;
+        BattleAttackEffect strike;
+        strike.WugongPhase = BattleVfxPhase::Strike;
+        strike.AttackForm = BattleAttackForm::Melee;
+        strike.TotalFrame = BattleMeleeStrikeFrames;
+        BattleAttackEffect flight;
+        flight.TotalFrame = 24;
+        std::deque effects{link, strike, flight};
+        if (!secondStepSpawn) advanceBattlePresentationEffects(effects, true, true);
+        int links{}, strikes{}, completeLinks{};
+        for (int tick = 0; tick < 9; ++tick)
+        {
+            const int age = tick * 2 + !secondStepSpawn;
+            CHECK(effects.back().Frame == age);
+            for (const auto& e : effects)
+            {
+                if (e.AttackForm == BattleAttackForm::Chain)
+                {
+                    ++links;
+                    completeLinks += e.Frame < 2;
+                    CHECK(e.Frame == age);
+                    CHECK(e.ImpactFrames == BattleImpactLightFrames - age);
+                }
+                if (e.WugongPhase == BattleVfxPhase::Strike)
+                {
+                    ++strikes;
+                    if (age <= 4) CHECK(e.Frame == age);
+                }
+            }
+            advanceBattlePresentationEffects(effects, true);
+            advanceBattlePresentationEffects(effects, true, true);
+        }
+        CHECK(completeLinks == 1);
+        CHECK(links == BattleConductionFadeFrames / 2);
+        CHECK(strikes == 7);
+        CHECK(effects.size() == 1);
+    }
+}
+
+TEST_CASE("A long melee action has one short, pause-synchronous strike", "[battle][vfx]")
+{
+    BattleAttackEffect strike;
+    strike.AttackForm = BattleAttackForm::Melee;
+    strike.WugongPhase = BattleVfxPhase::Strike;
+    strike.TotalFrame = 30;
+    strike.Frame = BattleMeleeStrikeFrames - 1;
+    std::deque effects{strike};
+    advanceBattlePresentationEffects(effects, false);
+    CHECK(battleAttackRenderAlpha(effects.front()) > 0);
+    advanceBattlePresentationEffects(effects, true);
+    REQUIRE(effects.size() == 1);
+    CHECK(battleAttackRenderAlpha(effects.front()) == 0);
+    std::vector<BattleFogLight> lights;
+    appendBattleAttackLights(lights, effects.front(), {});
+    CHECK(lights.empty());
 }
 
 TEST_CASE("Status cues freeze with simulation frames and expire after real removal", "[battle][vfx]")

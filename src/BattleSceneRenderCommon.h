@@ -99,8 +99,7 @@ public:
         const BattleStatusVfx& statusVfx,
         const std::deque<BattleAttackEffect>& attackEffects,
         bool isFormationPreview,
-        const std::function<std::optional<BattleVfxProjection>(Pointf, Pointf)>& project,
-        const std::function<std::optional<Pointf>(Pointf)>& projectPoint,
+        const BattleVfxProjector& project,
         std::pmr::memory_resource* frameMemory) const;
 
     static void renderRefractedBattleScene(

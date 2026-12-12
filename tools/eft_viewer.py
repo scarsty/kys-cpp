@@ -14,14 +14,14 @@ from tkinter import filedialog, messagebox, ttk
 from PIL import Image, ImageDraw, ImageFont, ImageTk
 
 
-APP_TITLE = "KYS EFT Viewer"
+APP_TITLE = "KYS Battle VFX Viewer"
 STATE_PATH = Path.home() / ".kys_cpp_eft_viewer.json"
 PREVIEW_WIDTH = 220
 PREVIEW_HEIGHT = 180
 TILE_WIDTH = 248
 TILE_HEIGHT = 240
 ANIMATION_INTERVAL_MS = 60
-GROUP_PATTERN = re.compile(r"^(?:eft)?(\d+)$", re.IGNORECASE)
+GROUP_PATTERN = re.compile(r"^(\d+)$")
 COMMON_GROUP_NAME = "common"
 INDEX_KA_NAME = "index.ka"
 INDEX_TXT_NAME = "index.txt"
@@ -98,8 +98,8 @@ class ArchiveAccessor:
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Browse and preview EFT animation groups from KYS resource assets.")
-    parser.add_argument("directory", nargs="?", help="Game root, resource root, or eft directory to load.")
+    parser = argparse.ArgumentParser(description="Preview battle VFX packages and their named clips.")
+    parser.add_argument("directory", nargs="?", help="Game root, resource root, or battle_vfx directory to load.")
     return parser.parse_args()
 
 
@@ -127,21 +127,17 @@ def resolve_eft_root(selected: Path) -> Path:
         selected / "battle_vfx",
         selected / "resource" / "battle_vfx",
         selected / "game" / "resource" / "battle_vfx",
-        selected / "eft",
-        selected / "resource" / "eft",
-        selected / "game" / "resource" / "eft",
     ]
     for candidate in direct_candidates:
         if candidate.is_dir() and contains_eft_groups(candidate):
             return candidate
 
     for child in selected.iterdir() if selected.is_dir() else []:
-        for rel in ("battle_vfx", "eft"):
-            nested = child / "resource" / rel
-            if nested.is_dir() and contains_eft_groups(nested):
-                return nested
+        nested = child / "resource" / "battle_vfx"
+        if nested.is_dir() and contains_eft_groups(nested):
+            return nested
 
-    raise FileNotFoundError(f"No battle_vfx or eft directory found under {selected}")
+    raise FileNotFoundError(f"No battle_vfx directory found under {selected}")
 
 
 def _match_group_id(name: str) -> int | None:
@@ -407,7 +403,7 @@ class EftViewerApp:
         self.column_count = 1
 
         self.path_var = tk.StringVar(value="No directory selected")
-        self.status_var = tk.StringVar(value="Choose a directory to load EFT groups.")
+        self.status_var = tk.StringVar(value="Choose a directory to load battle VFX.")
 
         self._configure_style()
         self._build_layout()
@@ -498,7 +494,7 @@ class EftViewerApp:
 
     def choose_directory(self) -> None:
         initial = self.selected_directory or Path.cwd()
-        selected = filedialog.askdirectory(title="Choose a game/resource/eft directory", initialdir=str(initial))
+        selected = filedialog.askdirectory(title="Choose a game/resource/battle_vfx directory", initialdir=str(initial))
         if not selected:
             return
         self.load_directory(Path(selected), show_errors=True)
@@ -514,7 +510,7 @@ class EftViewerApp:
             eft_root = resolve_eft_root(selected_directory)
             groups = discover_groups(eft_root)
             if not groups:
-                raise FileNotFoundError(f"No EFT groups found in {eft_root}")
+                raise FileNotFoundError(f"No battle VFX found in {eft_root}")
         except Exception as exc:
             self.status_var.set(f"Load failed: {exc}")
             if show_errors:
@@ -525,7 +521,7 @@ class EftViewerApp:
         self.eft_root = eft_root
         save_state(self.selected_directory)
         self.path_var.set(str(self.selected_directory))
-        self.status_var.set(f"Loading {len(groups)} EFT groups from {eft_root}...")
+        self.status_var.set(f"Loading {len(groups)} battle VFX packages from {eft_root}...")
         self.root.update_idletasks()
 
         self._clear_tiles()

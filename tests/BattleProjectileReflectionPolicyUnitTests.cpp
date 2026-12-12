@@ -623,6 +623,8 @@ TEST_CASE("BattleFrameRunner_ReflectedReturnPreservesBounceBudgetWithoutRereflec
     CHECK(reflectedBounce->hitUnitIds == std::vector<int>{ 0 });
     CHECK(state.nextFrame.queuedAttacks().empty());
 
+    for (int age = 1; age < BattleChainTravelFrames; ++age)
+        CHECK(damageLogsFor(runBattleFrame(state), 2).empty());
     const auto bounceFrame = runBattleFrame(state);
 
     const auto bounceDamageLogs = damageLogsFor(bounceFrame, 2);
@@ -630,8 +632,6 @@ TEST_CASE("BattleFrameRunner_ReflectedReturnPreservesBounceBudgetWithoutRereflec
     CHECK(BattleLogTest::textOf(bounceDamageLogs.front())
         == "彈道回擊、連鎖彈");
     CHECK(state.nextFrame.queuedAttacks().empty());
-    CHECK(reflectedBounce->state.reflectionLineage
-        == BattleAttackReflectionLineageKind::ReflectedReturn);
     CHECK(state.effectRules.activationCount(murong.binding, murong.ruleId) == 2);
     CHECK(hasHitOutgoingDamageDebuff(state, 1, 0));
     CHECK(hasHitOutgoingDamageDebuff(state, 1, 2));

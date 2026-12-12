@@ -62,6 +62,7 @@ TEST_CASE("BattleProjectileEvents_BounceEmitsBounceThenSpawnedProjectileWithReso
     CHECK(output[0].amount == 11);
     CHECK(output[0].frame == 7);
     CHECK(output[1].type == BattleVisualEventType::ProjectileSpawned);
+    CHECK(output[1].bounceSpawn);
     CHECK(output[1].effectId == 11);
     CHECK(output[1].sourceUnitId == 5);
     CHECK(output[1].visualEffectId == 7);

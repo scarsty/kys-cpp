@@ -104,6 +104,14 @@ inline constexpr int CAMERA_DEATH_ZOOM_FRAMES = 30;
 inline constexpr int CAMERA_BATTLE_END_ZOOM_FRAMES = 30;
 inline constexpr int CAMERA_DEATH_SLOW_FRAMES = 10;
 
+inline Pointf impactPosition(const KysChess::Battle::BattleVisualEvent& event, const BattleSceneUnitStore& units)
+{
+    // Chains hand off at the unit center. For other forms use the hit event
+    // so the tip, burst, light and refraction share one world-space anchor.
+    return event.attackForm == KysChess::Battle::BattleAttackForm::Chain
+        ? units.requireRuntimeUnit(event.targetUnitId).motion.position : event.position;
+}
+
 inline Color toSceneColor(KysChess::Battle::BattlePresentationColor color)
 {
     return { color.r, color.g, color.b, color.a };
@@ -177,10 +185,9 @@ inline void finishProjectile(BattleAttackEffect& effect, int fadeFrames)
         effect.TotalFrame = BattleMeleeStrikeFrames;
         return;
     }
-    if (effect.AttackForm == KysChess::Battle::BattleAttackForm::Chain
-        && effect.WugongPhase == BattleVfxPhase::Flight)
+    if (isBattleConductionLink(effect))
     {
-        effect.TotalFrame = BattleConductionLinkFrames;
+        effect.TotalFrame = effect.Frame + BattleConductionFadeFrames;
         return;
     }
     effect.Frame = std::max(effect.Frame, effect.TotalFrame - fadeFrames);

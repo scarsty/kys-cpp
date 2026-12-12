@@ -215,10 +215,15 @@ void BattleSceneRenderCommon::drawGroundSlams(
     BattleWaveRenderer waveRenderer(frameMemory);
     for (const auto& effect : attackEffects)
     {
-        if (!effect.WugongVfx || !KysChess::Battle::isBattleWave(effect.AttackForm)
-            || effect.WugongPhase != BattleVfxPhase::Flight
-            || !effectVisibleInFog(units, effect, effect.Pos, isFormationPreview)) continue;
-        waveRenderer.draw(effect, project);
+        if (!effect.WugongVfx || effect.WugongPhase != BattleVfxPhase::Flight) continue;
+        if (const auto shadow = battleProjectileShadow(effect))
+        {
+            if (effectVisibleInFog(units, effect, effect.Pos, isFormationPreview))
+                drawBattleProjectileShadow(*shadow, project);
+        }
+        else if (KysChess::Battle::isBattleWave(effect.AttackForm)
+            && effectVisibleInFog(units, effect, effect.Pos, isFormationPreview))
+            waveRenderer.draw(effect, project);
     }
     for (const auto& wave : groundSlams.waves())
     {
@@ -234,8 +239,7 @@ void BattleSceneRenderCommon::drawWugongEffects(
     const BattleStatusVfx& statusVfx,
     const std::deque<BattleAttackEffect>& attackEffects,
     bool isFormationPreview,
-    const std::function<std::optional<BattleVfxProjection>(Pointf, Pointf)>& project,
-    const std::function<std::optional<Pointf>(Pointf)>& projectPoint,
+    const BattleVfxProjector& project,
     std::pmr::memory_resource* frameMemory) const
 {
     for (const auto& unit : units.runtimeUnits())
@@ -254,7 +258,7 @@ void BattleSceneRenderCommon::drawWugongEffects(
         if (effect.FollowUnitId >= 0)
             position += units.requireRuntimeUnit(effect.FollowUnitId).motion.position;
         if (effectVisibleInFog(units, effect, position, isFormationPreview))
-            drawBattleAttackEffect(effect, position, project, projectPoint, frameMemory);
+            drawBattleAttackEffect(effect, position, project, frameMemory);
     }
 }
 

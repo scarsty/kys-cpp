@@ -84,6 +84,7 @@ struct BattleAttackPayload
     std::optional<double> skillProjectileSpeed;
 
     double derivedProjectileSpeed() const;
+    void aimChainAt(Pointf target);
 
     BattleAttackPayload() = delete;
 
@@ -233,6 +234,9 @@ struct BattleAttackEvent
         BattleProjectilePayloadClass::combat(),
         BattleAttackReflectionLineageKind::Ordinary,
     };
+    // Per-target entry point on the swept flight segment, for presentation.
+    // Damage and subsequent piercing hits still use the end-of-step payload.
+    std::optional<Pointf> projectileContact;
 
     bool isScriptedImpact() const
     {

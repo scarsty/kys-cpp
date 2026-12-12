@@ -748,11 +748,11 @@ UiTask<void> BattleSceneHades::advanceBattlePlayback(UiFlow& ui)
     const int steps = battle_paused_ ? 0 : getPlaybackUpdatesThisRender();
     for (int step = 0; step < steps && !battle_paused_ && (result_ < 0 || playback_pacing_.active()); ++step)
     {
-        co_await advanceBattleStep(ui);
+        co_await advanceBattleStep(ui, step > 0 && !playback_pacing_.active());
     }
 }
 
-UiTask<void> BattleSceneHades::advanceBattleStep(UiFlow& ui)
+UiTask<void> BattleSceneHades::advanceBattleStep(UiFlow& ui, bool extraPlaybackStep)
 {
     auto* engine = Engine::getInstance();
     const auto step = playback_pacing_.advance();
@@ -790,7 +790,7 @@ UiTask<void> BattleSceneHades::advanceBattleStep(UiFlow& ui)
     if (step == BattlePlaybackStep::AdvanceCombat)
     {
         ageHurtFlashTimers();
-        co_await advanceBattleSimulation(ui);
+        co_await advanceBattleSimulation(ui, extraPlaybackStep);
     }
 }
 
@@ -799,9 +799,9 @@ BattlePostBattleSummary BattleSceneHades::makePostBattleSummary() const
     return scene_units_.makePostBattleSummary(result_);
 }
 
-UiTask<void> BattleSceneHades::advanceBattleSimulation(UiFlow& ui)
+UiTask<void> BattleSceneHades::advanceBattleSimulation(UiFlow& ui, bool extraPlaybackStep)
 {
-    advanceBattlePresentationEffects(attack_effects_, true);
+    advanceBattlePresentationEffects(attack_effects_, true, extraPlaybackStep);
     advanceBattleRoleEchoEffects(role_echo_effects_, true);
     air_tearing_.advance();
     ground_slams_.advance();
@@ -854,8 +854,9 @@ void BattleSceneHades::applyBattleAdvance(KysChess::ChessAutomaticAdvanceResult 
     {
         if (event.type == KysChess::Battle::BattleVisualEventType::ProjectileHit)
         {
-            air_tearing_.addImpact(event, scene_units_.requireRuntimeUnit(event.targetUnitId).motion.position);
-            ground_slams_.addImpact(event, scene_units_.requireRuntimeUnit(event.targetUnitId).motion.position);
+            const auto contact = BattleSceneFrameApplierDetail::impactPosition(event, scene_units_);
+            air_tearing_.addImpact(event, contact);
+            ground_slams_.addImpact(event, contact);
         }
     }
     if (active_paper_battle_view_)

@@ -1857,11 +1857,6 @@ void BattleScenePaperRenderer::draw(const Context& ctx, std::pmr::memory_resourc
             return BattleVfxProjection{{anchor.x * uiScale.x, anchor.y * uiScale.y},
                 std::atan2((tip.y - anchor.y) * uiScale.y, (tip.x - anchor.x) * uiScale.x), std::sqrt(x * x + y * y) / 24};
         },
-        [&](Pointf position) -> std::optional<Pointf> {
-            const auto projected = camera.project(position);
-            if (projected.z <= camera.getNearPlane()) return {};
-            return Pointf{projected.x * uiScale.x, projected.y * uiScale.y};
-        },
         frameMemory);
 
     std::pmr::vector<BattleFloatingTextDraw> textLabels(frameMemory);

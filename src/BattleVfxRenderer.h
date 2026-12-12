@@ -10,6 +10,7 @@
 
 struct TextureWarpper;
 struct BattleGroundSlamWave;
+struct BattleProjectileShadow;
 struct BattleAttackEffect;
 class Camera;
 
@@ -26,11 +27,12 @@ private:
 };
 
 void drawBattleAttackEffect(const BattleAttackEffect& effect, Pointf position,
-    const std::function<std::optional<BattleVfxProjection>(Pointf, Pointf)>& project,
-    const std::function<std::optional<Pointf>(Pointf)>& projectPoint,
-    std::pmr::memory_resource* frameMemory = std::pmr::get_default_resource());
+    const BattleVfxProjector& project, std::pmr::memory_resource* frameMemory);
 
 void drawBattleGroundSlam(const BattleGroundSlamWave& wave,
+    const std::function<std::optional<Pointf>(Pointf)>& project);
+
+void drawBattleProjectileShadow(const BattleProjectileShadow& shadow,
     const std::function<std::optional<Pointf>(Pointf)>& project);
 
 class BattleLightingRenderer
@@ -67,13 +69,6 @@ private:
     std::vector<int> clipped_indices_;
     std::vector<int> lit_indices_;
 };
-
-void drawBattleVfx(std::span<const BattleVfxStroke> geometry, Pointf anchor,
-    float scale = 1.0f, float angle = 0.0f, float lengthScale = 1.0f, float alpha = 1.0f,
-    std::pmr::memory_resource* frameMemory = std::pmr::get_default_resource());
-void drawBattleProjectedVfx(std::span<const BattleVfxStroke> geometry,
-    const std::function<std::optional<Pointf>(Pointf)>& project,
-    std::pmr::memory_resource* frameMemory = std::pmr::get_default_resource());
 
 TextureWarpper* battleCommonVfxTexture(BattleCommonVfx clip, int frame);
 

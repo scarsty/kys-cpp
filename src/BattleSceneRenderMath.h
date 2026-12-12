@@ -2,6 +2,7 @@
 #define KYS_SRC_BATTLE_SCENE_RENDER_MATH_H
 
 #include "BiomeKit.h"
+#include "BattleWugongVfx.h"
 #include "Engine.h"
 #include "Point.h"
 #include "TextureUpload.h"
@@ -100,6 +101,58 @@ constexpr void writeGridIndices(int columns, int rows, std::span<int> indices)
             *next++ = a;
         }
 }
+
+struct ConductionMesh
+{
+    static constexpr int Steps = 16;
+    BattleVfxProjection tip;
+    std::array<FPoint, (Steps + 1) * 2> destination, source;
+    std::array<Color, (Steps + 1) * 2> colors;
+    static constexpr auto indices = [] {
+        std::array<int, Steps * 6> result{};
+        writeGridIndices(1, Steps, result);
+        return result;
+    }();
+
+    bool build(const BattleConductionPath& path, const BattleVfxProjector& project,
+        FPoint atlasOrigin, FPoint size, float width, float alpha)
+    {
+        auto direction = path.to - path.from;
+        direction.normXYTo(1);
+        // Project the whole visible span so a bolt cannot bridge an occluded interval.
+        std::array<BattleVfxProjection, Steps + 1> points;
+        for (int i = 0; i <= Steps; ++i)
+        {
+            const auto p = project(path.at(std::lerp(path.tail, path.head, float(i) / Steps)), direction);
+            if (!p) return false;
+            points[i] = *p;
+        }
+        tip = points.back();
+        auto axis = tip.anchor - points.front().anchor;
+        const float length = axis.norm();
+        if (length < 1) return false;
+        axis.normXYTo(1);
+        const Pointf normal{-axis.y, axis.x};
+        for (int i = 0; i <= Steps; ++i)
+        {
+            const float t = float(i) / Steps;
+            const float scale = std::clamp(points[i].scale, .65f, 1.6f);
+            const float halfWidth = .5f * std::min(width * scale, length * .58f);
+            // Unfold a complete bolt to the moving spark, then cut away its spent tail.
+            const float u = std::lerp(path.tail, 1.f, t);
+            const auto opacity = static_cast<uint8_t>(alpha * std::min(t * 8, 1.f));
+            for (int side = 0; side < 2; ++side)
+            {
+                const int j = i * 2 + side;
+                const auto edge = points[i].anchor + normal * (side ? halfWidth : -halfWidth);
+                destination[j] = {edge.x, edge.y};
+                source[j] = {atlasOrigin.x + u * size.x, atlasOrigin.y + (path.flip ? 1 - side : side) * size.y};
+                colors[j] = {255, 255, 255, opacity};
+            }
+        }
+        return true;
+    }
+};
 
 struct SpriteSurfaceMesh
 {

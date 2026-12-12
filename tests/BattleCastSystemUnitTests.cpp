@@ -1513,7 +1513,7 @@ TEST_CASE("BattleActionCommitSystem_BlinkRecomputesChainVelocityForNewTargetDist
     auto cast = BattleCastPlanner().commitSelectedCast(castInput, false, BattleOperationType::RangedProjectile);
     REQUIRE(cast.attackSpawnRequests.size() == 1);
     CHECK(cast.attackSpawnRequests[0].initial.attackForm == BattleAttackForm::Chain);
-    CHECK(cast.attackSpawnRequests[0].initial.totalFrame == 2);
+    CHECK(cast.attackSpawnRequests[0].initial.totalFrame == BattleChainTravelFrames);
 
     BattleRuntimeUnits units;
     units.append(BattleRuntimeUnitRecord{
@@ -1550,8 +1550,8 @@ TEST_CASE("BattleActionCommitSystem_BlinkRecomputesChainVelocityForNewTargetDist
     REQUIRE(result.attackSpawnRequests.size() == 1);
     const auto& chain = result.attackSpawnRequests[0].initial;
     CHECK(chain.preferredTargetUnitId == 3);
-    CHECK(chain.totalFrame == 2);
-    const Pointf endPos = chain.position + chain.velocity * 2.0f;
+    CHECK(chain.totalFrame == BattleChainTravelFrames);
+    const Pointf endPos = chain.position + chain.velocity * float(chain.totalFrame);
     CHECK(endPos.x == Catch::Approx(500.0f));
     CHECK(endPos.y == Catch::Approx(0.0f));
 }
@@ -1619,16 +1619,16 @@ TEST_CASE("BattleActionCommitSystem_BlinkAimsDualWieldChainFollowUpAtItsOwnTarge
     const auto& mainChain = result.attackSpawnRequests[0].initial;
     const auto& followUpChain = result.attackSpawnRequests[1].initial;
     CHECK(mainChain.preferredTargetUnitId == 3);
-    CHECK(mainChain.totalFrame == 2);
-    const Pointf mainEnd = mainChain.position + mainChain.velocity * 2.0f;
+    CHECK(mainChain.totalFrame == BattleChainTravelFrames);
+    const Pointf mainEnd = mainChain.position + mainChain.velocity * float(mainChain.totalFrame);
     CHECK(mainEnd.x == Catch::Approx(500.0f));
     CHECK(mainEnd.y == Catch::Approx(0.0f));
 
     CHECK(followUpChain.castSubrequestKind == BattleAttackCastSubrequestKind::DualWieldFollowUp);
     CHECK(followUpChain.preferredTargetUnitId == 4);
     CHECK(followUpChain.requirePreferredTarget);
-    CHECK(followUpChain.totalFrame == 2);
-    const Pointf followUpEnd = followUpChain.position + followUpChain.velocity * 2.0f;
+    CHECK(followUpChain.totalFrame == BattleChainTravelFrames);
+    const Pointf followUpEnd = followUpChain.position + followUpChain.velocity * float(followUpChain.totalFrame);
     CHECK(followUpEnd.x == Catch::Approx(-150.0f));
     CHECK(followUpEnd.y == Catch::Approx(60.0f));
 }

@@ -6,6 +6,7 @@ Shared non-wugong battle effects live in a single `common.zip` with named clips 
 """
 
 import argparse
+from functools import lru_cache
 from io import BytesIO
 import json
 import math
@@ -15,13 +16,12 @@ import sqlite3
 from struct import iter_unpack
 import zipfile
 
-from PIL import Image, ImageChops
+from PIL import Image, ImageChops, ImageDraw
 import yaml
 
 
 ROOT = Path(__file__).resolve().parents[1]
 PHASES = ('cast', 'flight', 'impact', 'dissipate')
-LEGACY_PHASE_LABELS = {'cast': 'cast', 'flight': 'flight', 'impact': 'impact', 'cancel': 'dissipate'}
 QUALITY = 80
 FAN, CHAIN, RING = 1, 2, 3  # magic.攻擊形態
 
@@ -32,7 +32,103 @@ DEFAULT_PHASE_STYLE = {
     'dissipate': ((0.78, 0.78), 0.85),
     'strike':    ((0.74, 0.74), 1.00),
     'wave':      ((1.00, 1.00), 1.00),
+    'link':      ((1.00, 1.00), 1.00),
+    'spark':     ((1.00, 1.00), 1.00),
 }
+
+# Each pair is registered in pixels on its 1254px master. The last value is
+# turns per hop, or None for a directional tip that follows the flight angle.
+CHAIN_ROWS = {
+    # Page, trail bounds, moving head bounds, turns
+    394: ('a', (12, 14, 934, 174), (967, 10, 1186, 179), .5),
+    305: ('a', (10, 191, 936, 353), (961, 182, 1186, 364), .75),
+    557: ('a', (12, 372, 931, 538), (965, 366, 1196, 535), 1),
+    485: ('a', (12, 546, 936, 708), (959, 537, 1202, 708), 0),
+    378: ('a', (12, 710, 911, 863), (922, 714, 1241, 851), None),
+    481: ('a', (9, 869, 921, 1044), (944, 852, 1210, 1044), 0),
+    489: ('a', (9, 1058, 924, 1214), (924, 1045, 1242, 1234), 0),
+    338: ('b', (12, 2, 936, 198), (956, 2, 1238, 194), None),
+    374: ('b', (9, 200, 933, 361), (939, 195, 1242, 356), None),
+    285: ('b', (9, 366, 937, 553), (969, 358, 1190, 546), -1),
+    493: ('b', (24, 557, 918, 730), (939, 546, 1219, 718), -.5),
+    370: ('b', (14, 733, 937, 870), (950, 721, 1214, 890), .5),
+    245: ('b', (12, 877, 930, 1048), (932, 892, 1230, 1047), None),
+    241: ('b', (16, 1055, 936, 1247), (956, 1047, 1214, 1248), -.5),
+}
+# Source, grid height, row, output dimensions and anchor for each painted phase.
+STRIKE_ROWS = {
+    513: {'strike': ('strike-brushes-bold.png', 4, 0, (74, 74), (47, 32)),
+          'impact': ('strike-contacts.png', 3, 0, (104, 104), (45, 52))},
+    585: {'strike': ('white-bone-claw.png', 2, 0, (82, 82), (51, 36)),
+          'impact': ('white-bone-claw.png', 2, 1, (136, 136), (46, 72))},
+    382: {'flight': ('strike-brushes-bold.png', 4, 2, (158, 128), (141, 60)),
+          'impact': ('strike-contacts.png', 3, 1, (104, 104), (45, 52))},
+    386: {'flight': ('strike-brushes-bold.png', 4, 3, (136, 130), (113, 65)),
+          'impact': ('strike-contacts.png', 3, 2, (104, 104), (45, 52))},
+}
+
+# Each entry is an attack and its contact animation. The first two flight
+# pages use a 3x6 grid, the last uses 3x5. Keep mixed forms in both grids.
+MELEE_CELLS = (
+    (224, 'gold'), (241, 'ivory'), (261, 'jade'),
+    (265, 'claw'), (281, 'venom'), (334, 'ice'),
+    (449, 'gold'), (477, 'steel'), (501, 'spirit'),
+    (509, 'fire'), (517, 'gold'), (521, 'spray'),
+    (525, 'petals'), (561, 'steel'), (577, 'feathers'),
+    (589, 'spirit'), (601, 'scarlet'), (661, 'jade'),
+)
+FLIGHT_CELLS = {
+    'a': (
+        (221, 'gold'), (226, 'jade'), (241, 'ivory'),
+        (245, 'sun'), (249, 'thorns'), (253, 'scarlet'),
+        (257, 'scarlet'), (261, 'jade'), (273, 'fire'),
+        (277, 'ice'), (285, 'stars'), (289, 'gold'),
+        (293, 'feathers'), (301, 'jade'), (309, 'scarlet'),
+        (313, 'steel'), (317, 'sun'), (346, 'sun'),
+    ),
+    'b': (
+        (354, 'petals'), (358, 'steel'), (441, 'petals'),
+        (445, 'ivory'), (453, 'gold'), (457, 'gold'),
+        (461, 'scarlet'), (465, 'claw'), (469, 'scarlet'),
+        (473, 'spray'), (529, 'spirit'), (541, 'jade'),
+        (545, 'thorns'), (549, 'feathers'), (553, 'dual'),
+        (565, 'gold'), (569, 'fire'), (573, 'jade'),
+    ),
+    'c': (
+        (581, 'gold'), (597, 'thorns'), (605, 'steel'),
+        (609, 'spray'), (621, 'sun'), (625, 'ivory'),
+        (629, 'spirit'), (633, 'scarlet'), (637, 'ice'),
+        (641, 'scarlet'), (645, 'dual'), (649, 'feathers'),
+        (653, 'fire'), (665, 'scarlet'),
+    ),
+}
+WAVE_CELLS = (
+    (269, 'gold'), (297, 'ivory'),
+    (350, 'spray'), (362, 'ink'),
+    (366, 'sun'), (390, 'fire'),
+    (505, 'stars'), (533, 'feathers'),
+    (537, 'spirit'), (593, 'venom'),
+    (613, 'petals'), (617, 'claw'),
+    (657, 'dual'), (342, 'steel'),
+)
+CONTACT_PAGES = {
+    'a': ('gold', 'ivory', 'jade', 'ice', 'scarlet', 'fire'),
+    'b': ('spirit', 'petals', 'venom', 'spray', 'claw', 'dual'),
+    'c': ('stars', 'steel', 'thorns', 'ink', 'sun', 'feathers'),
+}
+CONTACT_ROWS = {motif: (page, i) for page, rows in CONTACT_PAGES.items() for i, motif in enumerate(rows)}
+PRECISION_ROWS = {293: 0, 317: 1, 461: 2, 597: 3}
+PROJECTILE_SHADOWS = {
+    **dict.fromkeys((257, 293, 301, 317, 382, 461, 565, 569, 573, 633), 'shaft'),
+    **dict.fromkeys((253, 358, 386, 445, 457, 469), 'blade'),
+}
+MELEE_ART = {eft: i for i, (eft, _) in enumerate(MELEE_CELLS)}
+FLIGHT_ART = {eft: (page, i) for page, cells in FLIGHT_CELLS.items() for i, (eft, _) in enumerate(cells)}
+WAVE_ART = {eft: i for i, (eft, _) in enumerate(WAVE_CELLS)}
+CONTACT_ART = dict(MELEE_CELLS + WAVE_CELLS)
+for cells in FLIGHT_CELLS.values():
+    CONTACT_ART.update(cells)
+PAINTED_IDS = CHAIN_ROWS.keys() | STRIKE_ROWS.keys() | CONTACT_ART.keys()
 
 # Per-martial-art flight silhouette overrides baked directly into each package's vfx.json.
 FLIGHT_STYLE_OVERRIDES = {
@@ -41,70 +137,17 @@ FLIGHT_STYLE_OVERRIDES = {
     261: ((0.54, 0.35), 1.00),  # Keep whip-tip curvature with a narrower cross-section
 }
 
-# Legacy 3-phase signature martial arts migrated into normal self-contained packages.
-SIGNATURE_MIGRATION = {
-    221: {
-        'phases': {'cast': 223, 'flight': 221, 'impact': 222, 'dissipate': 247, 'strike': 246},
-        'bodyLength': 150,
-        'styles': {
-            'cast':      ((0.80, 0.80), 0.90),
-            'flight':    ((0.65, 1.50), 1.00),
-            'impact':    ((0.82, 0.82), 1.00),
-            'dissipate': ((0.78, 0.78), 0.85),
-            'strike':    ((0.74, 0.74), 1.00),
-        },
-    },
-    224: {
-        'phases': {'cast': 225, 'flight': 224, 'impact': 229, 'dissipate': 243, 'strike': 242},
-        'bodyLength': 148,
-        'styles': {
-            'cast':      ((0.55, 0.55), 0.80),
-            'flight':    ((0.62, 0.46), 1.00),
-            'impact':    ((0.82, 0.82), 1.00),
-            'dissipate': ((0.78, 0.78), 0.85),
-            'strike':    ((0.74, 0.74), 1.00),
-        },
-    },
-    226: {
-        'phases': {'cast': 228, 'flight': 226, 'impact': 227, 'dissipate': 247, 'strike': 246},
-        'bodyLength': 180,
-        'styles': {
-            'cast':      ((0.68, 0.68), 0.85),
-            'flight':    ((0.54, 0.48), 1.00),
-            'impact':    ((0.72, 0.72), 1.00),
-            'dissipate': ((0.78, 0.78), 0.85),
-            'strike':    ((0.74, 0.74), 1.00),
-        },
-    },
-}
-
-# Named clips bundled into battle_vfx/common.zip (order is stable; maps from legacy eft IDs for migration).
+# Signature source archives already contain their cast and dissipate clips.
+SIGNATURE_IDS = {221, 224, 226}
+# These also support fan conversions independently of the default skill form.
+FAN_STRIPS = {241, 277, 281, 289, 334, 346, 354, 358, 382, 386}
 COMMON_CLIPS = (
-    ('block',          211),
-    ('evade',          212),
-    ('death_blast',    54),
-    ('rescue_counter', 11),
-    ('five_wheel',     48),
-    ('poison_spread',  53),
-    ('area_fire',      213),
-    ('area_sand',      214),
-    ('area_ward',      215),
-    ('melee_contact',  329),
-    ('ground_slam',    330),
-    ('status_applied', 321),
-    ('status_tick',    322),
-    ('status_removed', 323),
-    ('status_break',   324),
-    ('status_mana',    326),
-    ('status_guard',   328),
-    ('cue_heal',       0),
-    ('cue_positive',   216),
-    ('cue_cleanse',    217),
-    ('cue_sword',      218),
-    ('cue_guardian',   219),
-    ('cue_fire',       220),
-    ('default_wave',   400),
+    'block', 'evade', 'death_blast', 'rescue_counter', 'five_wheel',
+    'poison_spread', 'area_fire', 'area_sand', 'area_ward', 'melee_contact', 'ground_slam',
+    'status_applied', 'status_tick', 'status_removed', 'status_break', 'status_mana', 'status_guard',
+    'cue_heal', 'cue_positive', 'cue_cleanse', 'cue_sword', 'cue_guardian', 'cue_fire', 'default_wave',
 )
+
 
 
 def sprite_light(frames):
@@ -143,36 +186,14 @@ def parse_index_txt(text, count):
     return anchors
 
 
-def parse_index_ka(payload, count):
-    anchors = [(0, 0)] * count
-    for i, (dx, dy) in enumerate(iter_unpack('<hh', payload[:len(payload) // 4 * 4])):
-        if i >= count:
-            break
-        anchors[i] = (dx, dy)
-    return anchors
+def read_clip_source(path):
+    """Named WebP masters are already encoded. Keep exact pixels and registration."""
+    with zipfile.ZipFile(path) as archive:
+        count = sum(name.endswith('.webp') for name in archive.namelist())
+        frames = [archive.read(f'{i}.webp') for i in range(count)]
+        index = archive.read('index.txt').decode('utf-8') if 'index.txt' in archive.namelist() else ''
+        return frames, parse_index_txt(index, count)
 
-
-def read_legacy_eft_zip(zip_path):
-    """Read WebP frame bytes and per-frame anchors paired by original slot index from a legacy eftXXX.zip archive."""
-    with zipfile.ZipFile(zip_path) as archive:
-        names = archive.namelist()
-        numbered = []
-        for name in names:
-            if name.endswith('.webp') and '/' not in name:
-                stem = name[:-5]
-                if stem.isdigit():
-                    numbered.append((int(stem), name))
-        numbered.sort()
-        slot_count = (numbered[-1][0] + 1) if numbered else 0
-        if 'index.txt' in names:
-            slot_anchors = parse_index_txt(archive.read('index.txt').decode('utf-8'), slot_count)
-        elif 'index.ka' in names:
-            slot_anchors = parse_index_ka(archive.read('index.ka'), slot_count)
-        else:
-            slot_anchors = [(0, 0)] * slot_count
-        frames = [archive.read(name) for _, name in numbered]
-        anchors = [slot_anchors[slot] for slot, _ in numbered]
-        return frames, anchors
 
 
 def read_packaged_clips(zip_path):
@@ -219,14 +240,15 @@ def write_vfx_zip(target, clip_data, metadata):
     return dict(path=str(target.name), frames=len(frame_blobs), bytes=target.stat().st_size)
 
 
-def build_wugong_package(target, flight_id, phase_clips, *, signature=False, body_length=None, styles=None, light=None):
+def build_wugong_package(target, flight_id, phase_clips, *, signature=False, body_length=None, styles=None, light=None,
+                         shadow=None):
     """Assemble and write one self-contained martial-art package `{flight_id}.zip`."""
     ordered = []
     phases_meta = {}
     cursor = 0
-    for phase in (*PHASES, 'strike', 'wave'):
+    for phase in DEFAULT_PHASE_STYLE:
         if phase not in phase_clips:
-            if phase in ('strike', 'wave'):
+            if phase not in PHASES:
                 continue
             raise ValueError(f'VFX {flight_id}: missing required phase {phase}')
         frames, anchors = phase_clips[phase]
@@ -258,6 +280,12 @@ def build_wugong_package(target, flight_id, phase_clips, *, signature=False, bod
         'bodyLength': body_length,
         'phases': phases_meta,
     }
+    if shadow:
+        metadata['shadow'] = shadow
+    if 'spark' in phase_clips and flight_id in CHAIN_ROWS:
+        turns = CHAIN_ROWS[flight_id][-1]
+        if turns is not None:
+            metadata['sparkTurns'] = turns
     return write_vfx_zip(target, ordered, metadata)
 
 
@@ -266,7 +294,7 @@ def build_common_package(target, clips_by_name):
     ordered = []
     clips_meta = {}
     cursor = 0
-    for clip_name, _ in COMMON_CLIPS:
+    for clip_name in COMMON_CLIPS:
         if clip_name not in clips_by_name:
             raise ValueError(f'common.zip missing required clip: {clip_name}')
         frames, anchors = clips_by_name[clip_name]
@@ -275,76 +303,6 @@ def build_common_package(target, clips_by_name):
         cursor += len(frames)
     metadata = {'version': 1, 'clips': clips_meta}
     return write_vfx_zip(target, ordered, metadata)
-
-
-def discover_legacy_families(legacy_dir):
-    """Discover legacy 4-phase wugong families (+ optional wave) from eft*.zip archives."""
-    families = {}
-    for path in sorted(legacy_dir.glob('eft*.zip')):
-        eft = int(path.stem[3:])
-        if eft < 240 or 320 <= eft <= 332:
-            continue
-        with zipfile.ZipFile(path) as archive:
-            if 'art.json' not in archive.namelist():
-                continue
-            source = json.loads(archive.read('art.json'))['source']
-            name, _, phase = source.partition('/')
-            if phase.startswith('wave-front;'):
-                phase = 'wave'
-            else:
-                phase = LEGACY_PHASE_LABELS.get(phase)
-            if not phase:
-                continue
-            family = families.setdefault(name, {})
-            if phase in family:
-                raise ValueError(f'{name}: duplicate phase {phase}')
-            family[phase] = eft
-    result = {}
-    for name, phases in families.items():
-        flight = phases['flight']
-        expected = {'cast': flight - 1, 'flight': flight, 'impact': flight + 1, 'dissipate': flight + 2}
-        if any(phases[p] != expected[p] for p in PHASES):
-            raise ValueError(f'{name}: non-contiguous EFT phase IDs')
-        result[flight] = phases
-    return result
-
-
-def migrate_from_legacy_eft(legacy_dir, destination):
-    """Losslessly repack existing legacy eft*.zip archives into self-contained battle_vfx packages."""
-    entries = []
-    # 1. Shared non-wugong common.zip
-    common_clips = {}
-    for clip_name, legacy_id in COMMON_CLIPS:
-        common_clips[clip_name] = read_legacy_eft_zip(legacy_dir / f'eft{legacy_id:03}.zip')
-    entries.append(build_common_package(destination / 'common.zip', common_clips))
-
-    # 2. Legacy 3-phase signature martial arts -> normal self-contained packages
-    for flight_id, spec in sorted(SIGNATURE_MIGRATION.items()):
-        phase_clips = {
-            phase: read_legacy_eft_zip(legacy_dir / f'eft{eft_id:03}.zip')
-            for phase, eft_id in spec['phases'].items()
-        }
-        entries.append(build_wugong_package(
-            destination / f'{flight_id}.zip',
-            flight_id,
-            phase_clips,
-            signature=True,
-            body_length=spec['bodyLength'],
-            styles=spec['styles'],
-        ))
-
-    # 3. All 4-phase wugong families
-    for flight_id, phases in sorted(discover_legacy_families(legacy_dir).items()):
-        phase_clips = {
-            phase: read_legacy_eft_zip(legacy_dir / f'eft{eft_id:03}.zip')
-            for phase, eft_id in phases.items()
-        }
-        entries.append(build_wugong_package(
-            destination / f'{flight_id}.zip',
-            flight_id,
-            phase_clips,
-        ))
-    return entries
 
 
 def database_forms(database):
@@ -382,17 +340,16 @@ def configured_independent_vfx_ids(config_dir):
     return ids
 
 
-def cell(image, column, row, columns=4, rows=4):
+def cell(image, column, row, columns=4, rows=4, inset=0):
     w, h = image.size
-    sprite = image.crop((round(column * w / columns), round(row * h / rows),
-                         round((column + 1) * w / columns), round((row + 1) * h / rows)))
+    sprite = image.crop((round(column * w / columns) + inset, round(row * h / rows) + inset,
+                         round((column + 1) * w / columns) - inset, round((row + 1) * h / rows) - inset))
     # Soften only outer cell edges to clear faint bleed from adjacent atlas cells.
-    mask = Image.new('L', sprite.size)
-    pixels = mask.load()
-    for y in range(sprite.height):
-        for x in range(sprite.width):
-            edge = min(x, y, sprite.width - 1 - x, sprite.height - 1 - y)
-            pixels[x, y] = round(255 * min(1, edge / 14))
+    mask = Image.new('L', sprite.size, 255)
+    draw = ImageDraw.Draw(mask)
+    for edge in range(min(14, (min(sprite.size) + 1) // 2)):
+        draw.rectangle((edge, edge, sprite.width - 1 - edge, sprite.height - 1 - edge),
+                       outline=round(255 * edge / 14))
     alpha = sprite.getchannel('A').point(lambda a: max(0, round((a - 5) * 255 / 250)))
     sprite.putalpha(ImageChops.multiply(alpha, mask))
     return sprite
@@ -554,36 +511,218 @@ def wave_strip(sprite, ring):
     return result
 
 
-def martial(source, destination, flight, forms, impact_only=False):
+def load_paint(path):
+    with Image.open(path) as image:
+        sheet = image.convert('RGBA')
+    if sheet.getchannel('A').getextrema()[0] != 0:
+        raise ValueError(f'{path.name}: transparent background required')
+    return sheet
+
+
+def chain_clips(sheet, trail, head):
+    def cut(box, size):
+        bounds = tuple(round(v * sheet.size[i % 2] / 1254) for i, v in enumerate(box))
+        return sheet.crop(bounds).resize(size, Image.Resampling.LANCZOS)
+
+    # The moving tip stays round even when a short hop compresses the trail.
+    bolt = cut(trail, (256, 48))
+    height = 36
+    width = min(60, round(height * (head[2] - head[0]) / (head[3] - head[1])))
+    spark = cut(head, (width, height))
+    return {'link': encode_clip([bolt], (255, 24)),
+            'spark': encode_clip([spark], (width // 2, height // 2))}
+
+
+def painted_key(sprite, size):
+    # Suppress low-alpha haze before downsampling. Pillow resamples RGBA
+    # in premultiplied space to keep the fine ink outlines clean on snow.
+    sprite.putalpha(sprite.getchannel('A').point([round(255 * (a / 255) ** 1.6) for a in range(256)]))
+    return sprite.resize(size, Image.Resampling.LANCZOS)
+
+
+def mask_columns(sprite, opacity):
+    mask = Image.new('L', (sprite.width, 1))
+    mask.putdata([round(255 * opacity(x / (sprite.width - 1))) for x in range(sprite.width)])
+    result = sprite.copy()
+    result.putalpha(ImageChops.multiply(sprite.getchannel('A'), mask.resize(sprite.size)))
+    return result
+
+
+def melee_clip(sheet, index):
+    row, col = divmod(index, 3)
+    key = painted_key(cell(sheet, col, row, 3, 6), (76, 76))
+    # Lead with the knuckles even on an immediate hit. Reveal towards the
+    # wrist, hold the silhouette, then shed the wake as the renderer fades it.
+    frames = []
+    for i in range(10):
+        trailing = max(.61 - i * .23, (i - 5) * .22)
+        frames.append(mask_columns(key, lambda x: max(0, min(1, 1 + (x - trailing) * 4))))
+    return encode_clip(frames, (48, 36))
+
+
+def flight_clip(sheet, page, index, flight):
+    row, col = divmod(index, 3)
+    rows = math.ceil(len(FLIGHT_CELLS[page]) / 3)
+    # Register the painted star at the projectile head. Some rows in the
+    # masters sit above the grid center, particularly the final staff row.
+    tip_y = {'a': (.56, .54, .48, .47, .43, .41),
+             'b': (.52, .49, .44, .44, .39, .33),
+             'c': (.52, .44, .45, .41, .41)}[page][row]
+    tip_x = {'a': (.87, .87, .89), 'b': (.89, .90, .89), 'c': (.90, .90, .91)}[page][col]
+    if flight == 569:
+        tip_y = .24
+    width = 172 if flight == 221 else 174
+    key = painted_key(cell(sheet, col, row, 3, rows), (width, 96))
+    anchor = (round(width * tip_x), round(key.height * tip_y))
+    # A traveling pulse through the ink tail. Keep the leading third solid
+    # so frame skipping never makes the collision point wink out.
+    frames = []
+    for frame in range(8):
+        def opacity(x):
+            wave = .5 + .5 * math.cos(math.tau * (x * 1.5 - frame / 8))
+            return 1 - .54 * max(0, 1 - 1.5 * x) * wave
+        frames.append(mask_columns(key, opacity))
+    return encode_clip(frames, anchor)
+
+
+def meridian_clip(sheet):
+    # Each ray is its own projectile. A common glint registration keeps the
+    # main shot and the five flanks aligned through the entire cycle.
+    keys = []
+    for center in (198, 508, 816, 1100):
+        y = round(center * sheet.height / 1254)
+        half = round(96 * sheet.height / 1254)
+        brush = sheet.crop((0, y - half, sheet.width, y + half))
+        keys.append(painted_key(brush, (189, 88)).convert('RGBa'))
+    return encode_clip([f.convert('RGBA') for f in sequence(keys, 8, True)], (180, 44))
+
+
+def wave_clip(sheet, index):
+    row, col = divmod(index, 2)
+    # Horizontal artwork, top edge facing out. Align the crest, not the
+    # margins, with the center of the collision strip. Leave the floor open.
+    center = (126, 300, 466, 646, 815, 985, 1167)[row]
+    if index == 5:  # The solar flare rises well above its baseline.
+        center = 479
+    x = round(sheet.width * col / 2)
+    y = round(sheet.height * center / 1312)
+    half = round(sheet.height * 62 / 1312)
+    brush = sheet.crop((x, y - half, round(sheet.width * (col + 1) / 2), y + half))
+    # Overlap tapered ends across the seam, including the last/first pair.
+    tile = painted_key(brush, (148, 64)).transpose(Image.Transpose.ROTATE_270)
+    strip = Image.new('RGBA', (64, 512))
+    for i in range(5):
+        strip.alpha_composite(tile, (0, i * 128 - 74))
+    return encode_clip([strip], (32, 256))
+
+
+@lru_cache(maxsize=40)
+def contact_clip(path, row, size, immediate, _modified_ns):
+    # Many families use the same material on contact. Only encode it once
+    # per batch, keeping the archives self-contained at runtime.
+    sheet = load_paint(path)
+    keys = []
+    for column in range(4):
+        sprite = cell(sheet, column, row, 4, 6)
+        if path.name == 'contact-forms-b.png' and row == 2 and column == 2:
+            # An isolated petal in the spray cell belongs to the row above.
+            sprite.paste((0, 0, 0, 0), tuple(round(v * sprite.width / 256) for v in (69, 23, 136, 94)))
+        keys.append(painted_key(sprite, (size, size)).convert('RGBa'))
+    # A piercing head moves on after the contact tick. Its brightest frame
+    # must coincide with the tip, even if the first display sample is odd.
+    frames = ([keys[1]] + sequence(keys[1:], 11) if immediate
+              else sequence(keys[:2], 3)[:-1] + sequence(keys[1:], 10))
+    return encode_clip([frame.convert('RGBA') for frame in frames], (size // 2, size // 2))
+
+
+def painted_clips(source, flight, *, impact_only=False, required=False):
+    """Pack all authored forms of this skill, including shared family IDs."""
+    clips = {}
+
+    def available(name):
+        return required or (source / name).exists()
+
+    if not impact_only:
+        if flight in CHAIN_ROWS:
+            page, trail, head, _ = CHAIN_ROWS[flight]
+            name = f'chain-forms-{page}.png'
+            if available(name):
+                clips.update(chain_clips(load_paint(source / name), trail, head))
+        if flight in MELEE_ART and available('melee-forms.png'):
+            clips['strike'] = melee_clip(load_paint(source / 'melee-forms.png'), MELEE_ART[flight])
+        if flight == 226:
+            if available('meridian.png'):
+                clips['flight'] = meridian_clip(load_paint(source / 'meridian.png'))
+        elif flight in PRECISION_ROWS and available('precision-forms.png'):
+            row = PRECISION_ROWS[flight]
+            clips['flight'] = painted_sequence(load_paint(source / 'precision-forms.png'), 4, row,
+                                               'flight', (164, 84), (160, 45 if row == 0 else 40), inset=6)
+        elif flight in FLIGHT_ART:
+            page, index = FLIGHT_ART[flight]
+            name = f'flight-forms-{page}.png'
+            if available(name):
+                clips['flight'] = flight_clip(load_paint(source / name), page, index, flight)
+        if flight in WAVE_ART and available('wave-forms.png'):
+            clips['wave'] = wave_clip(load_paint(source / 'wave-forms.png'), WAVE_ART[flight])
+
+    if flight in CONTACT_ART:
+        page, row = CONTACT_ROWS[CONTACT_ART[flight]]
+        path = source / f'contact-forms-{page}.png'
+        if required or path.exists():
+            # Signature impacts skip ordinary piercing-shot attenuation.
+            # In particular, six simultaneous meridians share one screen.
+            size = {221: 66, 224: 76, 226: 58}.get(flight, 100)
+            clips['impact'] = contact_clip(path, row, size, flight in FLIGHT_ART, path.stat().st_mtime_ns)
+    for phase, (name, rows, row, size, anchor) in STRIKE_ROWS.get(flight, {}).items():
+        if (not impact_only or phase == 'impact') and available(name):
+            clips[phase] = painted_sequence(load_paint(source / name), rows, row, phase, size, anchor)
+    return clips
+
+
+def painted_sequence(sheet, rows, row, phase, size, anchor, *, inset=0):
+    keys = []
+    for column in range(4):
+        sprite = cell(sheet, column, row, 4, rows, inset)
+        keys.append(painted_key(sprite, size).convert('RGBa'))
+    frames = sequence(keys, 10 if phase == 'strike' else 16, phase == 'flight')
+    return encode_clip([frame.convert('RGBA') for frame in frames], anchor)
+
+
+def martial(source, destination, flight, forms, impact_only=False, *, brushes_only=False):
     """Pack or update one martial-art package `{flight}.zip` from source spritesheets."""
     target = destination / f'{flight}.zip'
     existing_meta = None
     existing_clips = {}
-    if target.exists():
+    signature_source = source / 'signature' / target.name
+    if flight in SIGNATURE_IDS and not (impact_only or brushes_only) and signature_source.exists():
+        existing_meta, existing_clips = read_packaged_clips(signature_source)
+    elif target.exists():
         existing_meta, existing_clips = read_packaged_clips(target)
-    elif impact_only or flight in SIGNATURE_MIGRATION:
-        raise FileNotFoundError(
-            f'{target} must exist before repacking (run --migrate-from first to seed legacy/signature packages)'
-        )
+    elif impact_only or brushes_only:
+        raise FileNotFoundError(f'{target} must exist for a partial update')
+    elif flight in SIGNATURE_IDS:
+        raise FileNotFoundError(f'Missing signature source {signature_source}')
 
     atlas = None
     source_name = f'eft{flight:03}.png'
+    if flight in SIGNATURE_IDS and not impact_only:
+        brushes_only = True
 
     def load_base_atlas():
         nonlocal atlas
         if atlas is None:
-            loaded = Image.open(source / source_name).convert('RGBA')
-            if loaded.getchannel('A').getextrema()[0] != 0:
-                raise ValueError(f'{source_name}: transparent background required')
-            atlas = loaded
+            atlas = load_paint(source / source_name)
         return atlas
 
-    wave = bool(forms & {FAN, RING}) or 'wave' in existing_clips
-    phase_clips = dict(existing_clips) if impact_only else {}
-    if not impact_only and 'strike' in existing_clips:
-        phase_clips['strike'] = existing_clips['strike']
+    wave = bool(forms & {FAN, RING}) or flight in FAN_STRIPS or 'wave' in existing_clips
+    # Two Forces uses a full-size directional canvas for its non-link phases.
+    compact_chain = forms == {CHAIN} and flight != 305
+    phase_clips = dict(existing_clips)
+    painted = painted_clips(source, flight, impact_only=impact_only, required=brushes_only)
     for phase_idx, phase in enumerate(PHASES):
-        if impact_only and phase != 'impact':
+        # Fan conversions may still need a strip from the old base sheet.
+        build_strip = phase == 'flight' and wave and 'wave' not in painted
+        if brushes_only or (impact_only and phase != 'impact') or (phase in painted and not build_strip):
             continue
         sheet = source / f'eft{flight:03}-{phase}.png'
         extended_contact = phase == 'impact' and sheet.exists()
@@ -601,10 +740,15 @@ def martial(source, destination, flight, forms, impact_only=False):
         lut = [round(255 * opacity * (a / 255) ** 1.6) for a in range(256)]
         for sprite in sprites:
             sprite.putalpha(sprite.getchannel('A').point(lut))
+        if build_strip:
+            strips = [wave_strip(sprite, RING in forms) for sprite in sprites]
+            phase_clips['wave'] = encode_clip(sequence(strips, 16, True), (32, 128))
+            if phase in painted:
+                continue
         size = ((112, 112), (208, 104), (152, 152), (112, 112))[phase_idx]
-        if forms == {CHAIN}:
+        if compact_chain:
             size = ((96, 96), (104, 64), (112, 112), (80, 80))[phase_idx]
-        anchor = (round(size[0] * .88) if phase_idx == 1 and forms != {CHAIN} else size[0] // 2, size[1] // 2)
+        anchor = (round(size[0] * .88) if phase_idx == 1 and not compact_chain else size[0] // 2, size[1] // 2)
         keys = [sprite.resize(size, Image.Resampling.LANCZOS) for sprite in sprites]
         duration = (10, 16, 16, 10)[phase_idx]
         if full_flight:
@@ -618,18 +762,14 @@ def martial(source, destination, flight, forms, impact_only=False):
                 fade = min(1, (duration - 1 - i) / 3)
                 frame.putalpha(frame.getchannel('A').point(lambda a: round(a * fade)))
         phase_clips[phase] = encode_clip(frames, anchor)
-        if phase == 'flight' and wave:
-            strips = [wave_strip(sprite, RING in forms) for sprite in sprites]
-            phase_clips['wave'] = encode_clip(sequence(strips, 16, True), (32, 128))
 
-    preserved_styles = None
+    preserved_styles = {}
     signature = False
     light = None
     body_length = None
     if existing_meta:
         signature = bool(existing_meta.get('signature', False))
         existing_phases = existing_meta.get('phases', {})
-        preserved_styles = {}
         for p, info in existing_phases.items():
             if p not in DEFAULT_PHASE_STYLE:
                 continue
@@ -640,9 +780,27 @@ def martial(source, destination, flight, forms, impact_only=False):
             scale = tuple(info['scale']) if 'scale' in info else default_scale
             alpha = info['alpha'] if 'alpha' in info else default_alpha
             preserved_styles[p] = (scale, alpha)
-        if impact_only:
+        if impact_only or brushes_only:
             light = existing_meta.get('light')
             body_length = existing_meta.get('bodyLength')
+
+    phase_clips.update(painted)
+    shadow = existing_meta.get('shadow') if existing_meta else None
+    if 'flight' in painted:
+        shadow = PROJECTILE_SHADOWS.get(flight)
+        if flight in FLIGHT_ART:
+            # The old needle-thin flight overrides are specific to the legacy
+            # canvases. Signature rays keep their horizontal reach.
+            preserved_styles['flight'] = {221: ((.65, .46), 1.0), 226: ((.54, .48), 1.0)}.get(
+                flight, DEFAULT_PHASE_STYLE['flight'])
+        body_length = None  # Infer the new hand plane from the packed anchor.
+        light = None
+    elif 'wave' in painted:
+        light = sample_light_from_webp_bytes(painted['wave'][0])
+    elif 'strike' in painted:
+        light = sample_light_from_webp_bytes(painted['strike'][0])
+    elif 'link' in painted and forms == {CHAIN}:
+        light = sample_light_from_webp_bytes(painted['link'][0])
 
     return build_wugong_package(
         target,
@@ -652,21 +810,27 @@ def martial(source, destination, flight, forms, impact_only=False):
         body_length=body_length,
         styles=preserved_styles,
         light=light,
+        shadow=shadow,
     )
 
 
 def update_common_from_sources(source, destination, *, area_fire_only=False):
-    """Update the sourced ground, field, and status clips in `common.zip`."""
+    """Assemble common.zip from named clip masters, fields and status sheets."""
     target = destination / 'common.zip'
-    if not target.exists():
-        raise FileNotFoundError(f'{target} must exist (run --migrate-from first to seed legacy clips)')
-    _, clips = read_packaged_clips(target)
+    clips = {}
+    if target.exists() or area_fire_only:
+        _, clips = read_packaged_clips(target)
+    if not area_fire_only:
+        for name in COMMON_CLIPS:
+            master = source / 'common' / f'{name}.zip'
+            if master.exists():
+                clips[name] = read_clip_source(master)
 
     fire_source = source / 'area-fire-lossless.zip'
     if not fire_source.exists():
         fire_source = source / 'area-fire-original.zip'
     if area_fire_only or fire_source.exists():
-        frames, anchors = read_legacy_eft_zip(fire_source)
+        frames, anchors = read_clip_source(fire_source)
         fire = []
         for frame in frames:
             with Image.open(BytesIO(frame)) as image:
@@ -753,8 +917,8 @@ def main():
     parser.add_argument('--allow-partial', action='store_true')
     parser.add_argument('--impact-only', action='store_true', help='Repack only the impact phase of the selected VFX')
     selection = parser.add_mutually_exclusive_group()
-    selection.add_argument('--migrate-from', type=Path, help='Losslessly migrate legacy resource/eft/ zips into battle_vfx/')
     selection.add_argument('--common-only', action='store_true', help='Update generated clips in common.zip')
+    selection.add_argument('--brushes-only', action='store_true', help='Update only painted attacks and matching contacts')
     selection.add_argument('--area-fire-only', action='store_true', help='Encode the area_fire source clip at WebP Q80')
     selection.add_argument('--skill', type=int, help='Magic ID to repack')
     selection.add_argument('--eft', type=int, help='Battle VFX package ID to repack')
@@ -765,11 +929,6 @@ def main():
 
     args.destination.mkdir(parents=True, exist_ok=True)
 
-    if args.migrate_from is not None:
-        entries = migrate_from_legacy_eft(args.migrate_from, args.destination)
-        print(f'Migrated {len(entries)} packages, {sum(e["bytes"] for e in entries):,} bytes into {args.destination}.')
-        return
-
     if args.common_only or args.area_fire_only:
         entry = update_common_from_sources(args.source, args.destination, area_fire_only=args.area_fire_only)
         print(json.dumps(entry, indent=2))
@@ -778,8 +937,14 @@ def main():
     skills = database_forms(args.database)
     forms_by_flight = {}
     for eft, form in skills.values():
-        if eft >= 240 or eft in SIGNATURE_MIGRATION:
+        if eft >= 240 or eft in SIGNATURE_IDS:
             forms_by_flight.setdefault(eft, set()).add(form)
+
+    if args.brushes_only:
+        for flight in sorted(PAINTED_IDS):
+            martial(args.source, args.destination, flight, forms_by_flight.get(flight, set()), brushes_only=True)
+        print(f'Updated {len(PAINTED_IDS)} painted packages in {args.destination}.')
+        return
 
     if args.skill is not None or args.eft is not None:
         flight = args.eft
@@ -787,22 +952,16 @@ def main():
             if args.skill not in skills:
                 parser.error(f'Unknown magic ID {args.skill}')
             flight, _ = skills[args.skill]
-            if flight < 240 and flight not in SIGNATURE_MIGRATION:
+            if flight < 240 and flight not in SIGNATURE_IDS:
                 parser.error(f'Magic {args.skill} uses non-martial VFX {flight}')
         entry = martial(args.source, args.destination, flight, forms_by_flight.get(flight, set()), args.impact_only)
         print(json.dumps(entry, indent=2))
         return
 
     entries = []
-    required_seeded = ['common.zip', *(f'{fid}.zip' for fid in sorted(SIGNATURE_MIGRATION))]
-    missing_seeded = [name for name in required_seeded if not (args.destination / name).exists()]
-    if missing_seeded and not args.allow_partial:
-        parser.error(
-            f'Missing required legacy-seeded packages in {args.destination}: {", ".join(missing_seeded)}. '
-            f'Run --migrate-from <legacy-eft-dir> first.'
-        )
-    if (args.destination / 'common.zip').exists():
+    if not args.allow_partial or (args.source / 'common').exists() or (args.destination / 'common.zip').exists():
         entries.append(update_common_from_sources(args.source, args.destination))
+
     configured_ids = configured_independent_vfx_ids(args.config_dir)
     for vfx_id in configured_ids:
         forms_by_flight.setdefault(vfx_id, set())
@@ -810,14 +969,13 @@ def main():
         if sheet.stem[3:].isdigit():
             forms_by_flight.setdefault(int(sheet.stem[3:]), set())
     for flight, forms in sorted(forms_by_flight.items()):
-        if not (args.source / f'eft{flight:03}.png').exists():
+        master = (args.source / 'signature' / f'{flight}.zip' if flight in SIGNATURE_IDS
+                  else args.source / f'eft{flight:03}.png')
+        if not master.exists():
             if args.allow_partial:
                 continue
-            if (args.destination / f'{flight}.zip').exists():
-                continue
-            parser.error(
-                f'Missing source sheet eft{flight:03}.png and packaged {flight}.zip in {args.destination}.'
-            )
+            parser.error(f'Missing VFX source {master}.')
+
         entries.append(martial(args.source, args.destination, flight, forms))
     print(f'Packed {len(entries)} VFX packages, {sum(e["bytes"] for e in entries):,} bytes.')
 

@@ -735,7 +735,6 @@ void BattleSceneClassicRenderer::draw(const Context& ctx, std::pmr::memory_resou
             return BattleVfxProjection{projectUiPoint(position),
                 BattleSceneRenderMath::projectedProjectileAngle({0, 0}, {direction.x, direction.y * .5f}), sizeScale};
         },
-        projectUiPoint,
         frameMemory);
 
     for (const auto& info : draw_infos)

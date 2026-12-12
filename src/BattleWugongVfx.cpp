@@ -7,13 +7,9 @@
 #include <algorithm>
 #include <array>
 #include <cassert>
-#include <cmath>
 #include <map>
-#include <numbers>
 #include <unordered_map>
 #include <utility>
-
-using KysChess::Battle::BattlePresentationColor;
 
 namespace BattleVfxJsonFormat
 {
@@ -35,6 +31,8 @@ struct WugongPhasesJson
     ClipJson dissipate;
     std::optional<ClipJson> strike;
     std::optional<ClipJson> wave;
+    std::optional<ClipJson> link;
+    std::optional<ClipJson> spark;
 };
 
 struct WugongPackageJson
@@ -43,6 +41,8 @@ struct WugongPackageJson
     bool signature = false;
     std::array<int, 3> light{255, 255, 255};
     float bodyLength = 0.0f;
+    std::optional<float> sparkTurns;
+    std::string shadow;
     WugongPhasesJson phases;
 };
 
@@ -190,6 +190,8 @@ std::optional<BattleVfxProfile> parseBattleVfxProfile(int id, std::string_view j
         return std::nullopt;
     if (raw.phases.strike && !validClipRange(*raw.phases.strike, frameCount)) return std::nullopt;
     if (raw.phases.wave && !validClipRange(*raw.phases.wave, frameCount)) return std::nullopt;
+    if (raw.phases.link && !validClipRange(*raw.phases.link, frameCount)) return std::nullopt;
+    if (raw.phases.spark && (!raw.phases.link || !validClipRange(*raw.phases.spark, frameCount))) return std::nullopt;
     BattleVfxProfile profile;
     profile.id = id;
     profile.signature = raw.signature;
@@ -201,6 +203,12 @@ std::optional<BattleVfxProfile> parseBattleVfxProfile(int id, std::string_view j
     profile.dissipate = toClip(raw.phases.dissipate);
     if (raw.phases.strike) profile.strike = toClip(*raw.phases.strike);
     if (raw.phases.wave) profile.wave = toClip(*raw.phases.wave);
+    if (raw.phases.link) profile.link = toClip(*raw.phases.link);
+    if (raw.phases.spark) profile.spark = toClip(*raw.phases.spark);
+    profile.sparkTurns = raw.sparkTurns;
+    if (raw.shadow == "shaft") profile.shadow = BattleVfxShadow::Shaft;
+    else if (raw.shadow == "blade") profile.shadow = BattleVfxShadow::Blade;
+    else if (!raw.shadow.empty()) return std::nullopt;
     return profile;
 }
 
@@ -277,7 +285,8 @@ const BattleVfxClip& battleWugongClip(const BattleVfxProfile& profile, BattleVfx
     case BattleVfxPhase::Cast: return profile.cast;
     case BattleVfxPhase::Flight: return profile.flight;
     case BattleVfxPhase::Impact: return profile.impact;
-    case BattleVfxPhase::Strike: return profile.strike ? *profile.strike : profile.impact;
+    // The contact already plays impact. Use the skill's directional art for an unauthored swing.
+    case BattleVfxPhase::Strike: return profile.strike ? *profile.strike : profile.flight;
     case BattleVfxPhase::Dissipate: return profile.dissipate;
     }
     std::unreachable();
@@ -299,59 +308,6 @@ BattleVfxClip battleCommonVfxClip(BattleCommonVfx clip)
     }
     if (!state.common) return {};
     return state.common->clips[static_cast<size_t>(clip)];
-}
-
-BattleVfxGeometry battleConductionGeometry(Pointf from, Pointf to, int frame, int seed,
-    BattlePresentationColor color, float alpha)
-{
-    BattleVfxGeometry strokes;
-    const auto direction = to - from;
-    auto side = Pointf{-direction.y, direction.x};
-    side.normXYTo(1);
-    const int count = std::clamp(int(direction.norm() / 24), 3, 20);
-    const BattlePresentationColor core{static_cast<uint8_t>((color.r + 255) / 2),
-        static_cast<uint8_t>((color.g + 255) / 2), static_cast<uint8_t>((color.b + 255) / 2), color.a};
-    // Each bounce sends one bright core toward the target while the remaining thin filament fades over its normal lifetime.
-    const float pulse = (frame + .5f) / 3.0f;
-    strokes.reserve(count * 2);
-    auto previous = from;
-    for (int i = 1; i <= count; ++i)
-    {
-        const float t = float(i) / count;
-        const auto hash = static_cast<std::uint32_t>(seed * 97 + i * 101 + frame / 2 * 53);
-        const float jitter = (int((hash * 2654435761u) >> 26) - 32) / 32.0f;
-        const float bend = i == count ? 0 : jitter * 5.0f;
-        const auto next = from + direction * t + side * bend;
-        BattleVfxShapes::line(strokes, previous, next, color, 2.6f, alpha * .90f);
-        const float highlight = 1.0f - std::abs((i - .5f) / count - pulse) * 3.0f;
-        if (highlight > 0)
-            BattleVfxShapes::line(strokes, previous, next, core, 1.4f, alpha * highlight);
-        previous = next;
-    }
-    return strokes;
-}
-
-namespace BattleVfxShapes
-{
-void line(BattleVfxGeometry& out, Pointf from, Pointf to, BattlePresentationColor color, float width, float alpha)
-{
-    color.a = static_cast<uint8_t>(color.a * std::clamp(alpha, 0.0f, 1.0f));
-    out.push_back({from, to, color, width});
-}
-
-void arc(BattleVfxGeometry& out, Pointf center, float radiusX, float radiusY,
-    float start, float sweep, BattlePresentationColor color, float width, float alpha)
-{
-    constexpr int Segments = 28;
-    for (int i = 0; i < Segments; ++i)
-    {
-        const float a = start + sweep * i / Segments;
-        const float b = start + sweep * (i + 1) / Segments;
-        line(out, center + Pointf{std::cos(a) * radiusX, std::sin(a) * radiusY},
-            center + Pointf{std::cos(b) * radiusX, std::sin(b) * radiusY}, color, width,
-            alpha * (0.25f + 0.75f * std::sin((i + 0.5f) / Segments * std::numbers::pi_v<float>)));
-    }
-}
 }
 
 void mapBattleWugongVisuals(KysChess::Battle::BattlePresentationFrame& frame,

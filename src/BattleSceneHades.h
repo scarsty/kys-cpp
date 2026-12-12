@@ -78,7 +78,7 @@ private:
     int previous_music_{ };
     int render_center_x_{ }, render_center_y_{ };
     int view_width_region_{ }, view_sum_region_{ };
-    [[nodiscard]] UiTask<void> advanceBattleSimulation(UiFlow& ui);
+    [[nodiscard]] UiTask<void> advanceBattleSimulation(UiFlow& ui, bool extraPlaybackStep);
     void ageHurtFlashTimers();
     void advanceScenePresentationFrame();
     [[nodiscard]] UiTask<void> activateBattleControl(UiFlow ui, BattleControlId control, UiPoint press, UiPoint release);
@@ -110,7 +110,7 @@ private:
     void switchBattleViewMode(bool paperView);
     int getPlaybackUpdatesThisRender();
     [[nodiscard]] UiTask<void> advanceBattlePlayback(UiFlow& ui);
-    [[nodiscard]] UiTask<void> advanceBattleStep(UiFlow& ui);
+    [[nodiscard]] UiTask<void> advanceBattleStep(UiFlow& ui, bool extraPlaybackStep);
     BattleSceneCameraBounds makeCameraBounds() const;
     Pointf clampCameraCenterForActiveView(Pointf center) const;
 

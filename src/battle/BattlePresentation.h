@@ -253,6 +253,7 @@ struct BattleVisualEvent
     int skillMagicType = -1;
     bool ultimateCast{};
     bool fixedWorldPosition{};
+    bool bounceSpawn{};
     int jointCasterId = -1;
     float meleeSplashRadius{};
     float fanSlope = BattleAttackTagConfig{}.fan.slope;

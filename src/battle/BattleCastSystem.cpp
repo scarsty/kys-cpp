@@ -346,8 +346,7 @@ BattleAttackSpawnRequest makeSkillRequest(const BattleCastResult& result,
     if (form == BattleAttackForm::Chain)
     {
         const auto chain = battleChainDelivery(tags.chain, ultimate);
-        hit.velocity = (input.targetPosition - hit.position) * .5f;
-        hit.totalFrame = 2;
+        hit.aimChainAt(input.targetPosition);
         hit.bounces.native = chain.bounceCount;
         hit.bounceDamageReductionPerBouncePct = chain.damageReductionPerBouncePct;
         hit.bounceRange = chain.bounceRange;
@@ -478,8 +477,7 @@ void retargetBlinkAttackSpawnRequests(
             const auto& aimTarget = request.initial.preferredTargetUnitId >= 0
                 ? units.requireCore(request.initial.preferredTargetUnitId)
                 : target;
-            request.initial.velocity = (aimTarget.motion.position - request.initial.position) * .5f;
-            request.initial.totalFrame = 2;
+            request.initial.aimChainAt(aimTarget.motion.position);
         }
         else
         {

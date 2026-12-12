@@ -53,7 +53,7 @@ BattleStatusVfx::Appearance BattleStatusVfx::appearance(Cue cue)
     case Cue::Removed: return {BattleCommonVfx::StatusRemoved, {0, -36}, .70f, 0, 0, 10, 12};
     case Cue::Break: return {BattleCommonVfx::StatusBreak, {0, -36}, .90f, 0, 5, 12, 8};
     case Cue::Guard: return {BattleCommonVfx::StatusGuard, {0, -36}, .90f, 1, 4, 14, 12};
-    case Cue::Heal: return {BattleCommonVfx::CueHeal, {0, -24}, 0.95f, 3, 1, 22, 4};
+    case Cue::Heal: return {BattleCommonVfx::CueHeal, {0, -24}, .76f, 3, 1, 22, 4};
     case Cue::Cleanse: return {BattleCommonVfx::CueCleanse, {0, -36}, 1.0f, 1, 7, 16, 8};
     case Cue::Mana: return {BattleCommonVfx::StatusMana, {0, -32}, .72f, 2, 1, 10, 24};
     case Cue::Positive: return {BattleCommonVfx::CuePositive, {}, .85f, 1, 1, 12, 30};

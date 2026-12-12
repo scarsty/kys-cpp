@@ -408,15 +408,21 @@ TEST_CASE("Immediate contact preserves the opening of a melee strike or conducti
         const auto effect = std::ranges::find(fixture.attackEffects, attack.effectId, &BattleAttackEffect::VisualAttackId);
         REQUIRE(effect != fixture.attackEffects.end());
         CHECK(effect->Frame == 0);
-        CHECK(effect->TotalFrame == (melee ? BattleMeleeStrikeFrames : BattleConductionLinkFrames));
+        CHECK(effect->TotalFrame == (melee ? BattleMeleeStrikeFrames : BattleConductionFadeFrames));
         CHECK(battleAttackRenderAlpha(*effect) == 255);
         if (melee)
         {
+            CHECK(battleAttackSpriteSamples(*effect, effect->Pos).back().position.x == attack.position.x);
+            std::vector<BattleFogLight> lights;
+            appendBattleAttackLights(lights, *effect, effect->Pos);
+            REQUIRE_FALSE(lights.empty());
+            CHECK(lights.front().position.x == attack.position.x);
+            effect->ImpactFrames = 0;
             CHECK(battleAttackSpriteSamples(*effect, effect->Pos).back().position.x == effect->LaunchMuzzle.x);
             effect->Frame = 2;
             const auto halfway = battleAttackSpriteSamples(*effect, effect->Pos).back().position;
             CHECK(halfway.x == std::lerp(effect->LaunchMuzzle.x, effect->Pos.x, .5f));
-            std::vector<BattleFogLight> lights;
+            lights.clear();
             appendBattleAttackLights(lights, *effect, effect->Pos);
             REQUIRE_FALSE(lights.empty());
             CHECK(lights.front().position.x == halfway.x);
@@ -429,6 +435,93 @@ TEST_CASE("Immediate contact preserves the opening of a melee strike or conducti
             CHECK(effect->TravelTarget.x == attack.travelTarget.x);
         }
     }
+}
+
+TEST_CASE("A chain carries its own final contact and never lights a cancelled hop", "[battle][scene_frame_applier][vfx]")
+{
+    ApplierFixture fixture;
+    auto profile = battleWugongVfxProfile(KysChess::EFT_THUNDER_SWORD).value();
+    profile.link = BattleVfxClip{52, 1};
+    profile.spark = BattleVfxClip{53, 1};
+    registerBattleVfxProfile(profile);
+    BattleVisualEvent hop;
+    hop.effectId = 40;
+    hop.sourceUnitId = 0;
+    hop.targetUnitId = 1;
+    hop.attackForm = BattleAttackForm::Chain;
+    hop.visualEffectId = profile.id;
+    hop.durationFrames = BattleChainTravelFrames;
+    hop.travelTarget = {100, 0};
+    hop.position = {50, 0};
+    hop.type = BattleVisualEventType::ProjectileMoved;
+    BattlePresentationFrame frame;
+    frame.visualEvents.push_back(hop);
+    fixture.applyFrame(frame);
+    SECTION("The winning hit stays visible for its contact frames")
+    {
+        hop.type = BattleVisualEventType::ProjectileHit;
+        hop.position = hop.travelTarget;
+        frame.visualEvents = {hop};
+        frame.gameplayEvents.push_back({BattleGameplayEventType::BattleEnded, 100, -1, -1, 0});
+        fixture.applyFrame(frame);
+        REQUIRE(fixture.attackEffects.size() == 1);
+        const auto& effect = fixture.attackEffects.front();
+        CHECK(isBattleConductionLink(effect));
+        CHECK(battleConductionPath(effect).head == 1);
+        CHECK(effect.ImpactFrames == BattleImpactLightFrames);
+        for (int i = 0; i < BattleConductionFadeFrames; ++i)
+            advanceBattlePresentationEffects(fixture.attackEffects, true);
+        CHECK(fixture.attackEffects.empty());
+    }
+    SECTION("Interception extinguishes the moving light and preserves the dissipate sprite")
+    {
+        hop.type = BattleVisualEventType::ProjectileCleared;
+        frame.visualEvents = {hop};
+        fixture.applyFrame(frame);
+        REQUIRE(fixture.attackEffects.size() == 2);
+        std::vector<BattleFogLight> lights;
+        appendBattleAttackLights(lights, fixture.attackEffects.front(), hop.position);
+        CHECK(lights.empty());
+        CHECK(fixture.attackEffects.back().WugongPhase == BattleVfxPhase::Dissipate);
+        CHECK(battleAttackRenderAlpha(fixture.attackEffects.back()) > 0);
+    }
+}
+
+TEST_CASE("Only the first chain link releases from the caster", "[battle][scene_frame_applier][vfx]")
+{
+    ApplierFixture fixture;
+    BattleVisualEvent spawn;
+    spawn.type = BattleVisualEventType::ProjectileSpawned;
+    spawn.sourceUnitId = 0;
+    spawn.targetUnitId = 1;
+    spawn.effectId = 40;
+    spawn.skillId = 28;
+    spawn.visualEffectId = KysChess::EFT_THUNDER_SWORD;
+    spawn.attackForm = BattleAttackForm::Chain;
+    spawn.durationFrames = 2;
+    spawn.travelOrigin = {72, 0};
+    spawn.travelTarget = {180, 0};
+    spawn.velocity = {54, 0};
+    BattlePresentationFrame frame;
+    frame.visualEvents.push_back(spawn);
+    fixture.applyFrame(frame);
+    REQUIRE(fixture.attackEffects.size() == 2);
+    CHECK(fixture.attackEffects.front().HasLaunchPose);
+    CHECK(fixture.attackEffects.back().WugongPhase == BattleVfxPhase::Cast);
+    advanceBattlePresentationEffects(fixture.attackEffects, true);
+    advanceBattlePresentationEffects(fixture.attackEffects, true);
+
+    auto& hop = frame.visualEvents.front();
+    hop.bounceSpawn = true;
+    hop.effectId++;
+    hop.travelOrigin = spawn.travelTarget;
+    hop.travelTarget = {288, 0};
+    fixture.applyFrame(frame);
+    REQUIRE(fixture.attackEffects.size() == 3);
+    const auto& next = fixture.attackEffects.back();
+    CHECK(next.WugongPhase == BattleVfxPhase::Flight);
+    CHECK_FALSE(next.HasLaunchPose);
+    CHECK(battleConductionPath(next).from.x == spawn.travelTarget.x);
 }
 
 TEST_CASE("Trial attacks use modern projectiles and independent contact glints", "[battle][scene_frame_applier]")
@@ -476,8 +569,8 @@ TEST_CASE("Trial attacks use modern projectiles and independent contact glints",
         CHECK(impact.FollowUnitId == -1);
         CHECK(impact.VisualAttackId == -1);
         CHECK(impact.VisualTeam == 0);
-        const auto targetAtContact = fixture.fixture.store.requireRuntimeUnit(event.targetUnitId).motion.position;
-        CHECK(impact.Pos.x == targetAtContact.x);
+        const auto hitPosition = event.position;
+        CHECK(impact.Pos.x == hitPosition.x);
         CHECK(impact.RenderDirection.x == 10);
         CHECK(impact.Tint.a == 255);
         CHECK(fixture.attackEffects.front().ImpactFrames == BattleImpactLightFrames);
@@ -488,12 +581,55 @@ TEST_CASE("Trial attacks use modern projectiles and independent contact glints",
         frame.logEvents.clear();
         fixture.applyFrame(frame);
         CHECK(fixture.attackEffects.front().Pos.x == 150);
-        CHECK(impact.Pos.x == targetAtContact.x);
+        CHECK(impact.Pos.x == hitPosition.x);
         advanceBattlePresentationEffects(fixture.attackEffects, false);
         CHECK(impact.Frame == 0);
         for (int i = 0; i < 8; ++i) advanceBattlePresentationEffects(fixture.attackEffects, true);
         REQUIRE(fixture.attackEffects.size() == 1);
         CHECK(fixture.attackEffects.front().VisualAttackId == 10);
+    }
+}
+
+TEST_CASE("A piercing tip, contact flash and light coincide on either half of a double-speed tick", "[battle][scene_frame_applier]")
+{
+    for (bool firstStep : {true, false})
+    {
+        ApplierFixture fixture;
+        BattleVisualEvent event;
+        event.sourceUnitId = 0;
+        event.targetUnitId = 1;
+        event.effectId = 42;
+        event.visualEffectId = KysChess::EFT_MERIDIAN_PROJECTILE;
+        event.velocity = {24, 0};
+        event.durationFrames = 20;
+        event.through = true;
+        event.type = BattleVisualEventType::ProjectileHit;
+        event.position = {81, 15};
+        BattlePresentationFrame frame;
+        frame.visualEvents = {event};
+        fixture.applyFrame(frame);
+        REQUIRE(fixture.attackEffects.size() == 2);
+        event.type = BattleVisualEventType::ProjectileMoved;
+        event.position = {120, 15};
+        frame.visualEvents = {event};
+        if (firstStep)
+        {
+            advanceBattlePresentationEffects(fixture.attackEffects, true, true);
+            fixture.applyFrame(frame);
+        }
+        const auto& shot = fixture.attackEffects.front();
+        const auto& burst = fixture.attackEffects.back();
+        CHECK(shot.Pos.x == 81);
+        CHECK(burst.Pos.x == shot.Pos.x);
+        CHECK(burst.Pos.y == shot.Pos.y);
+        std::vector<BattleFogLight> lights;
+        appendBattleAttackLights(lights, burst, burst.Pos);
+        REQUIRE_FALSE(lights.empty());
+        CHECK(lights.front().position.x == shot.Pos.x);
+        advanceBattlePresentationEffects(fixture.attackEffects, true);
+        fixture.applyFrame(frame);
+        CHECK(shot.Pos.x == 120);
+        CHECK(burst.Pos.x == 81);
     }
 }
 
@@ -1310,5 +1446,5 @@ TEST_CASE("Bouncing waves stay on their current frame while non-wave projectiles
     CHECK(waveIt->Frame == 2);
     CHECK(waveIt->TotalFrame == 40);
     CHECK(chainIt->Frame == 2);
-    CHECK(chainIt->TotalFrame == 8);
+    CHECK(chainIt->TotalFrame == 2 + BattleConductionFadeFrames);
 }

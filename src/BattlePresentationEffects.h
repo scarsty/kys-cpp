@@ -42,7 +42,7 @@ inline constexpr int BattleDamageMergeFrames = 10;
 inline constexpr float BattleQiHeight = 78.0f;
 inline constexpr float BattleQiHandReach = 40.0f;
 inline constexpr int BattleMeleeStrikeFrames = 10;
-inline constexpr int BattleConductionLinkFrames = 8;
+inline constexpr int BattleConductionFadeFrames = 6;
 inline constexpr float BattleQiBodyLength = 150.0f;
 
 struct BattleAttackEffect
@@ -77,6 +77,7 @@ struct BattleAttackEffect
     std::optional<Pointf> CrossCutDirection;
     bool TautCord{};
     int ImpactFrames{ };
+    bool HoldPiercingContact{};
 
     int renderTeam() const
     {
@@ -103,15 +104,33 @@ inline bool usesOrdinaryRangedArt(const BattleAttackEffect& effect)
         && !effect.WugongVfx->signature;
 }
 
+inline bool isBattleConductionLink(const BattleAttackEffect& effect)
+{
+    return effect.AttackForm == KysChess::Battle::BattleAttackForm::Chain && effect.WugongPhase == BattleVfxPhase::Flight;
+}
+
+inline int battleConductionAfterglow(const BattleAttackEffect& effect)
+{
+    return effect.ImpactFrames ? BattleImpactLightFrames - effect.ImpactFrames : 0;
+}
+
 inline std::uint8_t battleAttackRenderAlpha(const BattleAttackEffect& effect)
 {
     if (effect.FollowUnitId >= 0) return effect.Tint.a;
     assert(effect.TotalFrame > 0);
+    if (effect.WugongPhase == BattleVfxPhase::Strike)
+        return static_cast<std::uint8_t>(effect.Tint.a
+            * std::clamp((BattleMeleeStrikeFrames - effect.Frame) / 4.0f, 0.0f, 1.0f));
     // Ranged impacts play through the martial art's own frames before fading at the end; Six-Meridian keeps its original fade cadence.
     const bool rangedContact = effect.AttackForm == KysChess::Battle::BattleAttackForm::Ranged
         && effect.WugongPhase == BattleVfxPhase::Impact
         && (!effect.WugongVfx || effect.WugongVfx->id != KysChess::EFT_MERIDIAN_PROJECTILE);
     int fadeFrames = rangedContact ? 3 : 8;
+    if (isBattleConductionLink(effect))
+    {
+        const float remaining = 1.f - float(battleConductionAfterglow(effect)) / BattleConductionFadeFrames;
+        return static_cast<std::uint8_t>(effect.Tint.a * std::max(0.f, remaining));
+    }
     if (usesOrdinaryRangedArt(effect))
     {
         // Flight reveals by clipping ahead of the hand plane; impact holds a bright core for the first four frames, then fades across the rest.
@@ -189,12 +208,63 @@ inline Color battleAttackLightColor(const BattleAttackEffect& effect)
     return battleAttackUsesDirectionalSprite(effect) ? Color{255, 222, 160, 255} : Color{160, 212, 255, 255};
 }
 
+// The package samples its ink as well as the luminous core. Use the hue of
+// that sample at emission brightness when the projectile is in flight.
+inline Color battleProjectileLightColor(Color ink)
+{
+    const float gain = 244.f / std::max({ink.r, ink.g, ink.b, uint8_t{1}});
+    const auto channel = [gain](uint8_t value) { return static_cast<uint8_t>(value * gain); };
+    return {channel(ink.r), channel(ink.g), channel(ink.b), 255};
+}
+
+struct BattleProjectileShadow
+{
+    Pointf center, along, across;
+    float opacity{};
+};
+
+inline std::optional<BattleProjectileShadow> battleProjectileShadow(const BattleAttackEffect& effect)
+{
+    if (!usesOrdinaryRangedArt(effect) || effect.WugongPhase != BattleVfxPhase::Flight) return {};
+    // A solid shaft casts a lengthwise shadow. A cutting edge is wider across
+    // the direction of travel. Leave energy, chains and impact art shadowless.
+    const auto shape = effect.WugongVfx->shadow;
+    if (shape == BattleVfxShadow::None) return {};
+    const bool shaft = shape == BattleVfxShadow::Shaft;
+    const float reveal = battleProjectileReveal(effect, effect.Pos);
+    const float opacity = battleAttackRenderAlpha(effect) / 255.f * reveal * .32f;
+    if (opacity == 0) return {};
+    Pointf axis{effect.RenderDirection.x, effect.RenderDirection.y};
+    axis.normXYTo(1);
+    const float length = battleWugongBodyLength(*effect.WugongVfx) * reveal;
+    const Pointf foot{effect.Pos.x, effect.Pos.y, 1};
+    return BattleProjectileShadow{foot - axis * (length * (shaft ? .50f : .30f)),
+        axis * (length * (shaft ? .60f : .38f)), Pointf{-axis.y, axis.x} * (shaft ? 14.f : 28.f), opacity};
+}
+
 inline Pointf battleStrikePosition(const BattleAttackEffect& effect, Pointf position)
 {
-    if (effect.WugongPhase != BattleVfxPhase::Strike || effect.Frame >= 4 || effect.SourceUnitId < 0)
-        return position;
+    if (effect.WugongPhase != BattleVfxPhase::Strike) return position;
+    // A point-blank strike can resolve on release. Its brush and light must
+    // reach the contact on the same tick as the hit and damage number.
+    if (effect.ImpactFrames) return effect.ImpactPosition;
+    if (effect.Frame >= 4 || effect.SourceUnitId < 0) return position;
     const float t = effect.Frame / 4.0f;
     return effect.LaunchMuzzle + (position - effect.LaunchMuzzle) * t;
+}
+
+// The bolt art supplies the kinks. Its endpoints and head light share a single world-space segment.
+inline BattleConductionPath battleConductionPath(const BattleAttackEffect& effect)
+{
+    const Pointf height{0, 0, BattleQiHeight - 18};
+    const auto from = effect.HasLaunchPose ? effect.LaunchMuzzle + Pointf{0, 0, BattleQiHeight}
+                                           : effect.TravelOrigin + height;
+    const auto to = (effect.ImpactFrames ? effect.ImpactPosition : effect.TravelTarget) + height;
+    const float length = (effect.TravelTarget - effect.TravelOrigin).norm();
+    const float head = effect.ImpactFrames || length < .01f ? 1.f
+        : std::min(1.f, (effect.Pos - effect.TravelOrigin).norm() / length);
+    const float tail = float(battleConductionAfterglow(effect)) / BattleConductionFadeFrames;
+    return {from, to, head, tail, (effect.VisualAttackId & 1) != 0};
 }
 
 inline void appendBattleAttackLights(std::vector<BattleFogLight>& lights, const BattleAttackEffect& effect, Pointf position)
@@ -202,6 +272,7 @@ inline void appendBattleAttackLights(std::vector<BattleFogLight>& lights, const 
     using KysChess::Battle::BattleAttackForm;
     const auto color = battleAttackLightColor(effect);
     const float alpha = battleAttackRenderAlpha(effect) / 255.0f * battleFormVfxScale(effect.AttackForm);
+    if (alpha == 0) return;
     if (KysChess::Battle::isBattleWave(effect.AttackForm) && effect.WugongPhase == BattleVfxPhase::Flight)
     {
         const float radius = (position - effect.TravelOrigin).norm();
@@ -216,12 +287,15 @@ inline void appendBattleAttackLights(std::vector<BattleFogLight>& lights, const 
         }
         return;
     }
-    if (effect.AttackForm == BattleAttackForm::Chain && effect.WugongPhase == BattleVfxPhase::Flight)
+    if (isBattleConductionLink(effect))
     {
-        const int steps = std::max(1, int((effect.TravelTarget - effect.TravelOrigin).norm() / 72));
-        for (int i = 0; i <= steps; ++i)
-            lights.push_back({effect.TravelOrigin + (effect.TravelTarget - effect.TravelOrigin) * (float(i) / steps)
-                + Pointf{0, 0, BattleQiHeight}, 135, color, alpha * .35f, alpha * .85f});
+        const auto path = battleConductionPath(effect);
+        if (path.head > 0 && battleConductionAfterglow(effect) < 3)
+        {
+            const bool hit = effect.ImpactFrames > 0;
+            const float energy = alpha * (hit ? 1.32f : .80f);
+            lights.push_back({path.at(path.head), hit ? 130.f : 106.f, battleProjectileLightColor(color), energy, energy});
+        }
         return;
     }
     const bool directional = battleAttackUsesDirectionalSprite(effect);
@@ -235,14 +309,26 @@ inline void appendBattleAttackLights(std::vector<BattleFogLight>& lights, const 
     {
         // Contact flash stays anchored at the impact point and decays separately from body-height local lighting.
         const float fade = float(effect.ImpactFrames) / BattleImpactLightFrames;
-        const float radius = usesOrdinaryRangedArt(effect) ? 80.0f : 115.2f;
-        lights.push_back({effect.ImpactPosition, radius, color, 1.25f * fade * fade, 0});
+        const float radius = effect.AttackForm == BattleAttackForm::Chain ? 68.0f
+            : usesOrdinaryRangedArt(effect) ? 80.0f : 100.0f;
+        const float flash = effect.UltimateCast ? .90f : .56f;
+        lights.push_back({effect.ImpactPosition, radius, color, flash * fade * fade, 0});
     }
     if (directional) position.z += effect.AttackForm == BattleAttackForm::Fan ? 24 : BattleQiHeight;
     const float release = effect.HasLaunchPose ? std::min(1.0f, (effect.Frame + 1) / 3.0f) : 1.0f;
+    if (effect.AttackForm == BattleAttackForm::Ranged && effect.WugongVfx && effect.WugongPhase == BattleVfxPhase::Flight)
+    {
+        // Account for the distance down to the receiver. Keep the pool under
+        // the moving head and leave wall occlusion and overlap to the fog grid.
+        const float emission = alpha * release * (effect.UltimateCast ? 1.18f : 1.f);
+        lights.push_back({position, effect.UltimateCast ? 160.f : 142.f, battleProjectileLightColor(color),
+            emission * 1.07f, emission * 1.14f});
+        return;
+    }
+    const float intensity = strength * alpha * (transient && effect.WugongVfx ? .68f : 1.0f);
     lights.push_back({position, effect.UltimateCast ? 175.0f : 150.0f, color,
-        impact ? 0.0f : strength * alpha * (effect.UltimateCast ? .65f : .40f),
-        directional ? .95f * strength * alpha * release : .25f * strength * alpha});
+        impact ? 0.0f : intensity * (effect.UltimateCast ? .65f : .40f),
+        directional ? .95f * intensity * release : .25f * intensity});
 }
 
 // Both views share actual-position trails rather than extrapolating by velocity, preventing tails from clipping through walls after a bounce.
@@ -306,7 +392,8 @@ inline int battleRoleEchoRenderAlpha(const BattleRoleEchoEffect& effect)
     return effect.Alpha * (effect.TotalFrame - 1 - frame) / (effect.TotalFrame - 1);
 }
 
-inline void advanceBattlePresentationEffects(std::deque<BattleAttackEffect>& effects, bool battleFrameAdvanced)
+inline void advanceBattlePresentationEffects(std::deque<BattleAttackEffect>& effects, bool battleFrameAdvanced,
+    bool extraPlaybackStep = false)
 {
     if (!battleFrameAdvanced)
     {
@@ -315,7 +402,14 @@ inline void advanceBattlePresentationEffects(std::deque<BattleAttackEffect>& eff
 
     for (auto& effect : effects)
     {
-        ++effect.Frame;
+        // Keep the landed melee silhouette readable when two combat steps share a display tick.
+        const bool holdStrike = effect.WugongPhase == BattleVfxPhase::Strike && effect.Frame >= 4 && effect.Frame < 8;
+        if (!extraPlaybackStep || !holdStrike) ++effect.Frame;
+        // At 2x the first step's hit can be followed by another move before
+        // either is drawn. Show the tip at the burst for that display tick.
+        effect.HoldPiercingContact = extraPlaybackStep && effect.ImpactFrames == BattleImpactLightFrames
+            && effect.Through && effect.AttackForm == KysChess::Battle::BattleAttackForm::Ranged
+            && effect.WugongPhase == BattleVfxPhase::Flight;
         if (effect.ImpactFrames > 0) --effect.ImpactFrames;
         for (auto& sample : effect.Trail) ++sample.age;
         std::erase_if(effect.Trail, [](const auto& sample) { return sample.age >= BattleProjectileTrailFrames; });

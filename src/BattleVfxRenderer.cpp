@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <cmath>
 #include <format>
+#include <numbers>
 
 namespace
 {
@@ -26,6 +27,43 @@ void drawAdditiveTextureMesh(Texture* texture, std::span<const FPoint> destinati
     SDL_SetTextureBlendMode(texture, SDL_BLENDMODE_ADD);
     Engine::getInstance()->renderTextureMesh(texture, destination, source, colors, litIndices);
     SDL_SetTextureBlendMode(texture, previousBlend);
+}
+
+void drawBattleVfxSpriteTexture(TextureWarpper* texture, Pointf clipScale, float clipAlpha, Pointf anchor, float scale,
+    float angle, float reveal, float alpha);
+
+void drawConduction(const BattleAttackEffect& effect, const BattleVfxProjector& project)
+{
+    const auto alpha = battleAttackRenderAlpha(effect);
+    if (!alpha) return;
+    const auto& profile = effect.WugongVfx;
+    if (!profile) return;
+    const auto& clip = profile->link ? *profile->link : profile->flight;
+    auto* texture = TextureManager::getInstance()->getTexture(battleVfxGroupPath(profile->id),
+        clip.start + effect.Frame % clip.count);
+    if (!texture) return;
+    texture->load();
+    if (!texture->getTexture()) return;
+    const auto path = battleConductionPath(effect);
+    if (path.head <= path.tail) return;
+    const float width = (effect.UltimateCast ? 28.f : 23.f) * clip.scale.y * (1 - .45f * path.tail);
+    BattleSceneRenderMath::ConductionMesh mesh;
+    if (!mesh.build(path, project, texture->sourceOrigin(), {float(texture->w), float(texture->h)},
+        width, alpha * std::clamp(clip.alpha, 0.f, 1.f))) return;
+    Engine::getInstance()->renderTextureMesh(texture->getTexture(), mesh.destination, mesh.source,
+        mesh.colors, mesh.indices);
+
+    if (!profile->spark) return;
+    const auto& spark = *profile->spark;
+    // Transfer the head to the next hop as it leaves the previous target.
+    if (!effect.ImpactFrames && !effect.HasLaunchPose && path.head < .25f) return;
+    const float burst = effect.ImpactFrames ? 1.f - path.tail : .70f;
+    const float scale = mesh.tip.scale * burst * (effect.UltimateCast ? 1.15f : 1.f);
+    const float angle = profile->sparkTurns
+        ? *profile->sparkTurns * 2 * std::numbers::pi_v<float> * path.head : mesh.tip.angle;
+    drawBattleVfxSpriteTexture(TextureManager::getInstance()->getTexture(battleVfxGroupPath(profile->id),
+        spark.start + effect.Frame % spark.count), spark.scale, spark.alpha, mesh.tip.anchor,
+        scale, angle, 1, alpha / 255.f);
 }
 }
 
@@ -70,7 +108,9 @@ void BattleWaveRenderer::draw(const BattleAttackEffect& effect,
     {
         const float u = float(column) / Columns;
         radii[column] = std::max(0.0f, radius + (u - .5f) * 28 * battleFormVfxScale(effect.AttackForm));
-        sourceX[column] = atlasOrigin.x + u * texture->w;
+        // Give the painted crest more pixels while keeping its center on the collision radius.
+        const float sample = column == 1 ? .36f : column == 3 ? .64f : u;
+        sourceX[column] = atlasOrigin.x + sample * texture->w;
     }
     const int vertexCount = (rows + 1) * (Columns + 1);
     destination_.resize(vertexCount);
@@ -98,35 +138,26 @@ void BattleWaveRenderer::draw(const BattleAttackEffect& effect,
 }
 
 void drawBattleAttackEffect(const BattleAttackEffect& effect, Pointf position,
-    const std::function<std::optional<BattleVfxProjection>(Pointf, Pointf)>& project,
-    const std::function<std::optional<Pointf>(Pointf)>& projectPoint,
-    std::pmr::memory_resource* frameMemory)
+    const BattleVfxProjector& project, std::pmr::memory_resource* frameMemory)
 {
     using KysChess::Battle::BattleAttackForm;
-    if (effect.AttackForm == BattleAttackForm::Chain && effect.WugongPhase == BattleVfxPhase::Flight)
+    if (isBattleConductionLink(effect))
     {
-        const auto color = battleAttackLightColor(effect);
-        drawBattleProjectedVfx(battleConductionGeometry(effect.TravelOrigin + Pointf{0, 0, BattleQiHeight},
-            effect.TravelTarget + Pointf{0, 0, BattleQiHeight}, effect.Frame, effect.VisualAttackId,
-            {color.r, color.g, color.b, 255}, battleAttackRenderAlpha(effect) / 255.0f), projectPoint, frameMemory);
-        if (effect.WugongVfx)
-        {
-            const auto direction = effect.TravelTarget - effect.TravelOrigin;
-            const auto point = project(effect.TravelTarget + Pointf{0, 0, BattleQiHeight}, direction);
-            if (point)
-                drawBattleWugongSprite(*effect.WugongVfx, BattleVfxPhase::Flight, effect.Frame, effect.TotalFrame,
-                    point->anchor, point->scale * .48f * battleFormVfxScale(effect.AttackForm), point->angle, 1, battleAttackRenderAlpha(effect) / 255.0f);
-        }
+        drawConduction(effect, project);
         return;
     }
     float spriteScale = battleFormVfxScale(effect.AttackForm);
+    if (effect.WugongPhase == BattleVfxPhase::Cast) spriteScale *= .87f;
     if (effect.WugongPhase == BattleVfxPhase::Impact)
     {
         if (usesOrdinaryRangedArt(effect)) spriteScale *= effect.UltimateCast ? .86f : .76f;
+        else if (effect.AttackForm == BattleAttackForm::Chain) spriteScale *= effect.UltimateCast ? .90f : .78f;
+        else if (effect.AttackForm == BattleAttackForm::Melee) spriteScale *= effect.UltimateCast ? .90f : .67f;
         else if (effect.UltimateCast) spriteScale *= 1.20f;
     }
-    for (auto sample : battleAttackSpriteSamples(effect, position, frameMemory))
+    for (const auto& sample : battleAttackSpriteSamples(effect, position, frameMemory))
     {
+        if (!sample.alpha || sample.reveal <= 0) continue;
         auto direction = sample.direction;
         direction.normXYTo(1);
         const auto point = project(sample.position, direction);
@@ -139,7 +170,16 @@ void drawBattleAttackEffect(const BattleAttackEffect& effect, Pointf position,
                     point->anchor, point->scale * spriteScale * scale, angle, sample.reveal,
                     sample.alpha / 255.0f * opacity, effect.Through != 0);
             };
-            if (phase == BattleVfxPhase::Impact && effect.CrossCutDirection)
+            if (phase == BattleVfxPhase::Strike && !effect.WugongVfx->strike)
+            {
+                draw(effect.Frame, point->angle, effect.UltimateCast ? .77f : .65f, 1);
+            }
+            else if (phase == BattleVfxPhase::Flight && effect.Through && usesOrdinaryRangedArt(effect))
+            {
+                const float contact = std::clamp((effect.ImpactFrames - (BattleImpactLightFrames - 3)) / 3.f, 0.f, 1.f);
+                draw(effect.Frame, point->angle, 1 - .2f * contact, 1 - .4f * contact);
+            }
+            else if (phase == BattleVfxPhase::Impact && effect.CrossCutDirection)
             {
                 auto casterDirection = *effect.CrossCutDirection;
                 casterDirection.normXYTo(1);
@@ -157,6 +197,43 @@ void drawBattleAttackEffect(const BattleAttackEffect& effect, Pointf position,
                 effect.FollowUnitId >= 0 ? std::min(effect.Frame, effect.TotalEffectFrame - 1) : effect.Frame % effect.TotalEffectFrame,
                 point->anchor, point->scale, point->angle, sample.reveal, sample.alpha / 255.0f);
     }
+}
+
+void drawBattleProjectileShadow(const BattleProjectileShadow& shadow,
+    const std::function<std::optional<Pointf>(Pointf)>& project)
+{
+    const auto center = project(shadow.center);
+    const auto front = project(shadow.center + shadow.along);
+    const auto side = project(shadow.center + shadow.across);
+    if (!center || !front || !side) return;
+    // A small feathered footprint on the floor, under actors and props in both cameras.
+    constexpr int steps = 16;
+    static const auto rim = [] {
+        std::array<Pointf, steps> points{};
+        for (int i = 0; i < steps; ++i)
+        {
+            const float angle = 2 * std::numbers::pi_v<float> * i / steps;
+            points[i] = {std::cos(angle), std::sin(angle)};
+        }
+        return points;
+    }();
+    static constexpr auto indices = [] {
+        std::array<int, steps * 3> result{};
+        for (int i = 0; i < steps; ++i)
+        {
+            result[i * 3 + 1] = i + 1;
+            result[i * 3 + 2] = (i + 1) % steps + 1;
+        }
+        return result;
+    }();
+    std::array<SDL_Vertex, steps + 1> vertices{};
+    vertices[0] = {{center->x, center->y}, {.035f, .05f, .10f, shadow.opacity}, {}};
+    for (int i = 0; i < steps; ++i)
+    {
+        const auto p = *center + (*front - *center) * rim[i].x + (*side - *center) * rim[i].y;
+        vertices[i + 1].position = {p.x, p.y};
+    }
+    Engine::getInstance()->renderColoredMesh(vertices, indices);
 }
 
 void drawBattleGroundSlam(const BattleGroundSlamWave& wave,
@@ -442,8 +519,8 @@ void drawHealRisingPlusOverlay(Pointf anchor, float scale, int frame, int durati
 
     std::vector<SDL_Vertex> vertices;
     std::vector<int> indices;
-    vertices.reserve(64);
-    indices.reserve(96);
+    vertices.reserve(32);
+    indices.reserve(48);
 
     auto pushQuad = [&](float x0, float y0, float x1, float y1, SDL_FColor c0, SDL_FColor c1) {
         const int base = static_cast<int>(vertices.size());
@@ -454,22 +531,8 @@ void drawHealRisingPlusOverlay(Pointf anchor, float scale, int frame, int durati
         indices.insert(indices.end(), {base, base + 1, base + 2, base, base + 2, base + 3});
     };
 
-    // 1. Soft bottom-to-top sweeping emerald energy band rising from feet (y = 0) up to head (y = -58 * scale).
-    const float waveCenter = -6.0f - t * 52.0f;
-    const float waveEnv = std::sin(t * 3.14159265f) * alpha;
-    if (waveEnv > 0.01f)
-    {
-        const float halfW = 19.0f * scale;
-        const float topY = anchor.y + (waveCenter - 12.0f) * scale;
-        const float midY = anchor.y + waveCenter * scale;
-        const float botY = anchor.y + std::min(0.0f, waveCenter + 14.0f) * scale;
-        const SDL_FColor peak{0.42f, 0.96f, 0.58f, 0.36f * waveEnv};
-        const SDL_FColor clear{0.42f, 0.96f, 0.58f, 0.0f};
-        pushQuad(anchor.x - halfW, topY, anchor.x + halfW, midY, clear, peak);
-        pushQuad(anchor.x - halfW, midY, anchor.x + halfW, botY, peak, clear);
-    }
-
-    // 2. Staggered glowing '+' healing crosses rising cleanly bottom-to-top from feet/waist to above shoulders.
+    // Let the authored swirl carry the motion. Two offset crosses stay legible
+    // beside the torso without a second wash over simultaneous status cues.
     struct PlusSpec
     {
         float xOffset;
@@ -478,11 +541,9 @@ void drawHealRisingPlusOverlay(Pointf anchor, float scale, int frame, int durati
         float delay;
         float size;
     };
-    constexpr std::array<PlusSpec, 4> pluses{{
-        {-15.0f, -8.0f, 54.0f, 0.00f, 5.2f},
-        { 14.0f, -5.0f, 52.0f, 0.14f, 4.8f},
-        { -3.0f, -12.0f, 60.0f, 0.24f, 5.8f},
-        { 19.0f, -10.0f, 48.0f, 0.36f, 4.2f},
+    constexpr std::array<PlusSpec, 2> pluses{{
+        { 14.0f, -12.0f, 54.0f, 0.00f, 5.2f},
+        {-14.0f, -12.0f, 50.0f, 0.25f, 5.2f},
     }};
     for (const auto& p : pluses)
     {
@@ -500,7 +561,7 @@ void drawHealRisingPlusOverlay(Pointf anchor, float scale, int frame, int durati
         const float thick = std::max(1.6f, p.size * 0.34f * scale);
         const float haloPad = std::max(1.2f, p.size * 0.24f * scale);
 
-        const SDL_FColor halo{0.24f, 0.88f, 0.46f, 0.58f * env};
+        const SDL_FColor halo{0.00f, 0.32f, 0.20f, 0.89f * env};
         const SDL_FColor core{0.86f, 1.00f, 0.90f, 0.95f * env};
         // Outer emerald halo cross
         pushQuad(cx - arm - haloPad, cy - thick * 0.5f - haloPad, cx + arm + haloPad, cy + thick * 0.5f + haloPad, halo, halo);
@@ -534,7 +595,8 @@ void drawBattleVfxSprites(std::span<const BattleVfxSprite> sprites, Pointf ancho
             const int index = info.start + localFrame;
             if (index >= 0 && index < group->getTextureCount())
                 drawBattleVfxSpriteTexture(group->group_[index], info.scale, info.alpha,
-                    anchor + sprite.offset * scale, sprite.scale * scale, 0, 1, sprite.alpha);
+                    anchor + sprite.offset * scale, sprite.scale * scale, 0, 1,
+                    sprite.clip == BattleCommonVfx::CueHeal ? sprite.alpha * .52f : sprite.alpha);
         }
         if (sprite.clip == BattleCommonVfx::CueHeal)
         {
@@ -563,61 +625,4 @@ void drawBattleWugongSprite(const BattleVfxProfile& profile, BattleVfxPhase phas
     const float contactScale = piercing && phase == BattleVfxPhase::Impact && !profile.signature ? .72f : 1.0f;
     drawBattleVfxSpriteTexture(group->group_[index], clip.scale, clip.alpha,
         anchor, scale * contactScale, angle, reveal, alpha);
-}
-
-void drawBattleProjectedVfx(std::span<const BattleVfxStroke> geometry,
-    const std::function<std::optional<Pointf>(Pointf)>& project,
-    std::pmr::memory_resource* frameMemory)
-{
-    std::pmr::vector<BattleVfxStroke> projected(frameMemory);
-    projected.reserve(geometry.size());
-    for (const auto& stroke : geometry)
-    {
-        const auto from = project(stroke.from), to = project(stroke.to);
-        const auto edge = project(stroke.from + Pointf{stroke.width, 0, 0});
-        if (!from || !to || !edge) continue;
-        projected.push_back({*from, *to, stroke.color, std::max(.7f, (*edge - *from).norm())});
-    }
-    drawBattleVfx(projected, {}, 1.0f, 0.0f, 1.0f, 1.0f, frameMemory);
-}
-
-void drawBattleVfx(std::span<const BattleVfxStroke> geometry, Pointf anchor, float scale,
-    float angle, float lengthScale, float alpha, std::pmr::memory_resource* frameMemory)
-{
-    // Submit feathered colored quads in one draw call using the per-frame arena instead of static vectors.
-    std::pmr::vector<SDL_Vertex> vertices(frameMemory);
-    std::pmr::vector<int> indices(frameMemory);
-    vertices.reserve(geometry.size() * 8);
-    indices.reserve(geometry.size() * 18);
-    const float cos = std::cos(angle), sin = std::sin(angle);
-    const auto project = [&](Pointf p)
-    {
-        p.x *= lengthScale;
-        return anchor + Pointf{(p.x * cos - p.y * sin) * scale, (p.x * sin + p.y * cos) * scale};
-    };
-    for (const auto& stroke : geometry)
-    {
-        const auto from = project(stroke.from), to = project(stroke.to);
-        auto normal = Pointf{from.y - to.y, to.x - from.x};
-        const float lengthSquared = normal.x * normal.x + normal.y * normal.y;
-        if (lengthSquared < 0.001f * 0.001f) continue;
-        normal *= 1.0f / std::sqrt(lengthSquared);
-        const float half = stroke.width * scale * .5f;
-        const std::array offsets{-half - 1.4f, -half, half, half + 1.4f};
-        const int base = static_cast<int>(vertices.size());
-        for (int i = 0; i < 4; ++i)
-        {
-            const auto a = from + normal * offsets[i], b = to + normal * offsets[i];
-            const SDL_FColor color{stroke.color.r / 255.0f, stroke.color.g / 255.0f,
-                stroke.color.b / 255.0f, i == 0 || i == 3 ? 0.0f : stroke.color.a / 255.0f * alpha};
-            vertices.push_back({{a.x, a.y}, color, {}});
-            vertices.push_back({{b.x, b.y}, color, {}});
-        }
-        for (int i = 0; i < 3; ++i)
-        {
-            const int a = base + i * 2;
-            indices.insert(indices.end(), {a, a + 1, a + 2, a + 1, a + 3, a + 2});
-        }
-    }
-    Engine::getInstance()->renderColoredMesh(vertices, indices);
 }

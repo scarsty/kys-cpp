@@ -158,6 +158,67 @@ TEST_CASE("Authored projectile tails draw one actual core and retain local colou
     CHECK(lights[0].color.g > lights[0].color.r);
 }
 
+TEST_CASE("A dark painted projectile illuminates surfaces through fog without granting sight", "[battle][lighting]")
+{
+    BattleAttackEffect shot;
+    shot.AttackForm = BattleAttackForm::Ranged;
+    shot.WugongVfx = BattleVfxProfile{.id = KysChess::EFT_HU_BLADE, .color = {22, 56, 112, 255}};
+    shot.TotalFrame = 40;
+    shot.Frame = 6;
+    shot.Pos = {100, 100};
+    std::vector<BattleFogLight> lights;
+    appendBattleAttackLights(lights, shot, shot.Pos);
+    REQUIRE(lights.size() == 1);
+    BattleFogOfWar fog;
+    std::vector<std::uint8_t> blockers(41 * 41);
+    blockers[10 * 41 + 12] = 1;
+    fog.reset(40, 10, std::move(blockers));
+    fog.setLights(lights);
+    const auto floor = fog.surfaceLight(shot.Pos, true).diffuse;
+    CHECK(floor.b > 70);
+    CHECK(floor.b > floor.g);
+    CHECK(fog.surfaceLight({115, 100, 70}).diffuse.b > floor.b);
+    CHECK(fog.surfaceLight({140, 100}, true).diffuse.b == 0);
+    CHECK_FALSE(fog.visible(shot.Pos));
+    lights.clear();
+    shot.Pos.x += 180;
+    appendBattleAttackLights(lights, shot, shot.Pos);
+    fog.setLights(lights);
+    CHECK(fog.surfaceLight({100, 100}, true).diffuse.b == 0);
+    CHECK(fog.surfaceLight(shot.Pos, true).diffuse.b == floor.b);
+    CHECK_FALSE(fog.visible(shot.Pos));
+}
+
+TEST_CASE("Solid projectile shadows follow the exposed body and disappear on contact", "[battle][vfx]")
+{
+    BattleAttackEffect shot;
+    shot.AttackForm = BattleAttackForm::Ranged;
+    shot.WugongVfx = BattleVfxProfile{.bodyLength = 80, .shadow = BattleVfxShadow::Shaft};
+    shot.TotalFrame = 40;
+    shot.RenderDirection = {0, 12};
+    shot.HasLaunchPose = true;
+    shot.LaunchMuzzle = shot.Pos = {64, 64};
+    CHECK_FALSE(battleProjectileShadow(shot));
+    shot.Pos.y += 40;
+    const auto launching = battleProjectileShadow(shot);
+    REQUIRE(launching);
+    CHECK(launching->center.y == 84);
+    shot.Pos.y += 60;
+    const auto staff = battleProjectileShadow(shot);
+    REQUIRE(staff);
+    CHECK(staff->center.y == 124);
+    CHECK(staff->opacity > launching->opacity);
+    CHECK(staff->along.norm() > staff->across.norm());
+    shot.WugongVfx->shadow = BattleVfxShadow::Blade;
+    REQUIRE(battleProjectileShadow(shot));
+    CHECK(battleProjectileShadow(shot)->across.norm() > staff->across.norm());
+    shot.ImpactFrames = BattleImpactLightFrames;
+    CHECK_FALSE(battleProjectileShadow(shot));
+    shot.ImpactFrames = 0;
+    shot.WugongVfx->shadow = BattleVfxShadow::None;
+    CHECK_FALSE(battleProjectileShadow(shot));
+}
+
 TEST_CASE("A projectile contact lights the ground at the hit until its timer expires", "[battle][presentation][lighting]")
 {
     BattleAttackEffect contact;

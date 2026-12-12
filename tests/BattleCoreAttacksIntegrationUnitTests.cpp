@@ -1150,7 +1150,7 @@ TEST_CASE("Bounces contact invincible targets only when their hit can execute", 
     queueTrackedAttack(state, std::move(request));
 
     std::vector<int> targets;
-    for (int frame = 0; frame < 6; ++frame)
+    for (int frame = 0; frame <= 2 * BattleChainTravelFrames; ++frame)
     {
         for (const auto& event : runBattleFrame(state).gameplayEvents)
         {
@@ -1506,12 +1506,25 @@ TEST_CASE("BattleFrameRunner_AdvanceFrame_RecordsBounceAsAttackSpawnedGameplay",
     CHECK(spawnEvent.effectId == 30);
     CHECK(spawnEvent.sourceUnitId == 0);
     CHECK(spawnEvent.targetUnitId == 2);
-    CHECK(spawnEvent.durationFrames == 2);
+    CHECK(spawnEvent.durationFrames == BattleChainTravelFrames);
     CHECK(spawnEvent.attackForm == BattleAttackForm::Chain);
     CHECK(spawnEvent.visualEffectId == 44);
     CHECK(spawnEvent.position.x != 0.0f);
     CHECK(spawnEvent.velocity.x > 0.0f);
     CHECK(spawnEvent.operationKind == toPresentationOperationKind(BattleOperationType::RangedProjectile));
+
+    const int hp = state.units.requireCore(2).vitals.hp;
+    for (int age = 1; age <= BattleChainTravelFrames; ++age)
+    {
+        CAPTURE(age);
+        const auto hop = runBattleFrame(state);
+        const bool arrived = age == BattleChainTravelFrames;
+        CHECK((findVisualEvent(hop, BattleVisualEventType::ProjectileHit, 30) != nullptr) == arrived);
+        CHECK((state.units.requireCore(2).vitals.hp < hp) == arrived);
+        CHECK(std::ranges::any_of(hop.visualEvents, [](const BattleVisualEvent& event) {
+            return event.type == BattleVisualEventType::DamageNumber && event.targetUnitId == 2;
+        }) == arrived);
+    }
 }
 
 
@@ -1642,6 +1655,7 @@ TEST_CASE("Chance-based poison uses each ranged contact hit and each chain jump'
     SECTION("the opening chain hit poisons and its fully decayed bounce still hits")
     {
         hit.attackForm = BattleAttackForm::Chain;
+        hit.aimChainAt(state.units.requireCore(1).motion.position);
         hit.strengthPct = 200;
         hit.bounces.native = 1;
         hit.bounceRange = 100;
@@ -1651,7 +1665,7 @@ TEST_CASE("Chance-based poison uses each ranged contact hit and each chain jump'
     }
     appendTrackedAttack(state, std::move(projectile));
     bool secondTargetDamaged{};
-    for (int frame = 0; frame < 4; ++frame)
+    for (int frame = 0; frame < 2 * BattleChainTravelFrames; ++frame)
     {
         const auto result = runBattleFrame(state);
         secondTargetDamaged |= !damageLogAmountsFor(result, 2).empty();
@@ -1705,7 +1719,7 @@ TEST_CASE("Conduction settles each bounce and its additional hits with final dam
         }
         appendTrackedAttack(state, std::move(projectile));
         std::array<int, 3> damage{};
-        for (int frame = 0; frame < 8; ++frame)
+        for (int frame = 0; frame <= 2 * BattleChainTravelFrames; ++frame)
         {
             const auto result = runBattleFrame(state);
             for (const auto& log : result.logEvents)
