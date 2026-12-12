@@ -49,7 +49,7 @@ TEST_CASE("The entire battlefield starts explored and remains readable without a
         for (int x = 0; x < fog.textureSize(); ++x)
         {
             const float sight = fog.visibility({x * 10.0f, y * 10.0f});
-            CHECK(shades[y * fog.textureSize() + x].a == static_cast<std::uint8_t>(std::lerp(150.f, 60.f, sight)));
+            CHECK(shades[y * fog.textureSize() + x].a == static_cast<std::uint8_t>(std::lerp(158.f, 0.f, sight)));
         }
     fog.updateVisibility({}, 60);
     fog.writeTerrainShades(shades);

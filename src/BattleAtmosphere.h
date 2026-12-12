@@ -3,6 +3,7 @@
 
 #include "BiomeKit.h"
 #include "Point.h"
+#include "TextureUpload.h"
 
 #include <SDL3/SDL_pixels.h>
 #include <SDL3/SDL_render.h>
@@ -55,7 +56,7 @@ struct BattleAtmosphereDynamicState
 // Elevation is measured above that plane, with +Z up.
 struct BattleSunLight
 {
-    BattleSunLight(float azimuthDegrees = 161.56505f, float elevationDegrees = 53.675575f);
+    BattleSunLight(float azimuthDegrees = 214.0f, float elevationDegrees = 42.0f);
     const Pointf& direction() const { return direction_; }
     float elevationDegrees() const { return elevation_; }
     SDL_FPoint worldShadowPerZ() const;
@@ -154,6 +155,13 @@ struct BattleSilhouetteCaster
     float scaledW{};
     float scaledH{};
     float opacity = 1.0f;
+    float contentW{};
+    float contentH{};
+    float contactRadius{};
+    float contactOpacity{};
+    bool clampRootToGround{};
+    float altitude{};
+    float groundSlope{};
 };
 
 // Paper 2.5D upright billboard caster projected along the 3D sun vector onto the terrain plane.
@@ -169,6 +177,10 @@ struct BattlePaperSilhouetteCaster
     float bottom{};
     float opacity = 1.0f;
     float contactRadius{};
+    float contentW{};
+    float contentH{};
+    float contactOpacity{};
+    bool clampRootToGround{};
 };
 
 struct PaperClipVertex
@@ -510,6 +522,24 @@ public:
         bool wallStripsOnly = false,
         bool maskMode = false);
 
+    // Builds a Classic 2D silhouette caster anchored to the sprite's solid ground footprint and isometric baseline.
+    static BattleSilhouetteCaster makeClassicSilhouetteCaster(
+        SDL_Texture* rawTex,
+        SDL_Rect frameSrc,
+        float texW,
+        float texH,
+        float texDx,
+        float texDy,
+        float drawnFootX,
+        float drawnFootY,
+        float scale,
+        float opacity,
+        const SpriteShadowFootprint& footprint,
+        float contactRadius = 0.0f,
+        float contactOpacity = 0.0f,
+        bool clampRootToGround = true,
+        float altitude = 0.0f);
+
     // Projects a real Classic 2D sprite silhouette onto the ground plane into the non-stacking shadow buffer.
     static void appendClassicSilhouetteQuad(
         const BattleSunLight& sun,
@@ -522,8 +552,17 @@ public:
         std::vector<SDL_Vertex>& vertices,
         std::vector<int>& indices);
 
+    // Emits a grounded foot contact shadow in Classic 2D screen space (maskMode=true merges into the non-stacking shadow buffer).
+    static void appendClassicContactShadowQuad(
+        const BattleSilhouetteCaster& caster,
+        float viewW,
+        float viewH,
+        std::vector<SDL_Vertex>& vertices,
+        std::vector<int>& indices,
+        bool maskMode = false);
+
     // Projects a Paper 2.5D billboard silhouette onto the terrain plane along the 3D sun direction.
-    static BattleGroundQuad paperContactShadow(const BattlePaperSilhouetteCaster& caster);
+    static BattleGroundQuad paperContactShadow(const BattlePaperSilhouetteCaster& caster, bool maskMode = false);
     static bool buildPaperSilhouetteQuad(
         const BattleSunLight& sun,
         const BattlePaperSilhouetteCaster& caster,

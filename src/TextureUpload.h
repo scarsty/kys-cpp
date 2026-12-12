@@ -9,10 +9,20 @@
 #include <string>
 #include <vector>
 
+struct SpriteShadowFootprint
+{
+    SDL_Rect solidBounds{};   // Tight bounding box of solid pixels (alpha >= 96), excluding baked faint ground shadows.
+    float refX{};             // Ground baseline reference X in texture pixels.
+    float refY{};             // Ground baseline reference Y in texture pixels.
+    float slope{};            // Isometric ground baseline slope dy/dx (0 for flat bases/trees, ~±0.5 for diagonal props/stances).
+    bool valid = false;
+};
+
 struct DecodedSpriteSurface
 {
     std::unique_ptr<SDL_Surface, decltype(&SDL_DestroySurface)> rgba{nullptr, SDL_DestroySurface};
     SDL_Rect alphaBounds{};
+    SpriteShadowFootprint shadowFootprint{};
     std::vector<Uint8> whiteAlpha;
 };
 
@@ -27,15 +37,17 @@ struct SpriteRawSource
     std::vector<SpriteRawCandidate> candidates;
     bool trimTransparent{};
     bool fightSprite{};
+    bool computeShadowFootprint{};
     bool extractWhiteAlpha{};
 };
 
 // Thread-safe CPU decode: PNG/WebP use stateless direct decoders; other formats fall back to mutex-serialized SDL_image.
 DecodedSpriteSurface decodeSpriteFromMemory(std::span<const char> bytes, bool trimTransparent,
-    bool computeAlphaBounds, bool extractWhiteAlpha, bool fightSprite = false);
+    bool computeAlphaBounds, bool extractWhiteAlpha, bool fightSprite = false, bool computeShadowFootprint = false);
 DecodedSpriteSurface decodeSpriteFromFile(const std::string& filename, bool trimTransparent,
-    bool computeAlphaBounds, bool extractWhiteAlpha, bool fightSprite = false);
+    bool computeAlphaBounds, bool extractWhiteAlpha, bool fightSprite = false, bool computeShadowFootprint = false);
 DecodedSpriteSurface decodeSpriteCandidates(const SpriteRawSource& source);
+SpriteShadowFootprint computeSpriteShadowFootprint(const SDL_Surface& surface);
 
 SDL_Palette* whiteAlphaPalette();
 bool rendererSupportsNativeIndex8(SDL_Renderer* renderer);

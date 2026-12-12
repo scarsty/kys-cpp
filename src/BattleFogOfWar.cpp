@@ -237,18 +237,18 @@ bool BattleFogOfWar::visible(Pointf position) const
 
 void BattleFogOfWar::writeTerrainShades(std::vector<Color>& shades) const
 {
-    // The battlefield starts explored; terrain and structures outside vision remain recognizable.
+    // The battlefield starts explored; visible terrain stays clear so ground shadows and biome colors remain crisp.
     shades.resize(visible_.size());
     std::ranges::transform(visible_, shades.begin(), [](float sight) -> Color {
-        return {12, 17, 26, static_cast<std::uint8_t>(std::lerp(150.0f, 60.0f, sight))};
+        return {12, 17, 26, static_cast<std::uint8_t>(std::lerp(158.0f, 0.0f, sight))};
     });
 }
 
 Color BattleFogOfWar::spriteLight(Pointf position, Color color, bool combatRevealed) const
 {
-    // The base sprite uses steady ambient lighting; subtle projectile glow is sampled separately in local body coordinates.
-    const float ambient = std::max(combatRevealed ? 0.92f : 0.0f,
-        std::lerp(0.78f, 0.90f, visibility(position)));
+    // Keep sprites in full vision at full brightness while clearly dimming structures outside vision.
+    const float ambient = std::max(combatRevealed ? 0.96f : 0.0f,
+        std::lerp(0.62f, 1.0f, visibility(position)));
     color.r = static_cast<std::uint8_t>(color.r * ambient);
     color.g = static_cast<std::uint8_t>(color.g * ambient);
     color.b = static_cast<std::uint8_t>(color.b * ambient);

@@ -277,12 +277,9 @@ void BattleAtmosphereRenderer::drawGroundLightingShared(
     if ((hasWallsOrFallback || hasSilhouettes) && renderer)
     {
         auto drawGroundShadows = [&](bool maskMode) {
-            if (!soft_shadow_tex_ || (!hasWallsOrFallback && paperCasters.empty())) return;
+            if (!soft_shadow_tex_ || !hasWallsOrFallback) return;
             KysChess::BattleAtmosphere::buildCastShadowQuads(
                 cast_shadows_, profile_, ground_quads_, dyn.sunlightFactor, maskMode, maskMode);
-            for (const auto& caster : paperCasters)
-                if (caster.contactRadius > 0)
-                    ground_quads_.push_back(KysChess::BattleAtmosphere::paperContactShadow(caster));
             appendQuads(0.75f, 2);
             if (indices_.empty()) return;
             if (maskMode) SDL_SetTextureBlendMode(soft_shadow_tex_.get(), KysChess::BattleAtmosphere::shadowMaskAccumBlend());
@@ -320,6 +317,28 @@ void BattleAtmosphereRenderer::drawGroundLightingShared(
             }
         }
         if (!shadow_buffer_active_) drawGroundShadows(false);
+    }
+
+    // 1b. Subtle sole grounding crease in Paper 2.5D so characters remain readable inside deep wall shadows.
+    if (soft_shadow_tex_ && !paperCasters.empty())
+    {
+        ground_quads_.clear();
+        for (const auto& caster : paperCasters)
+        {
+            if (caster.contactRadius > 0.0f && caster.contactOpacity > 0.0f && caster.opacity > 0.0f)
+            {
+                ground_quads_.push_back(KysChess::BattleAtmosphere::paperContactShadow(caster, false));
+            }
+        }
+        if (!ground_quads_.empty())
+        {
+            appendQuads(0.85f, 2);
+            if (!indices_.empty())
+            {
+                SDL_SetTextureBlendMode(soft_shadow_tex_.get(), SDL_BLENDMODE_BLEND);
+                engine->renderTexturedGeometry(soft_shadow_tex_.get(), vertices_, indices_);
+            }
+        }
     }
 
     // 2. Cavern warm flickering torchlight pools on floor (SDL_BLENDMODE_ADD) — shaded by fog pass right after.
@@ -419,7 +438,39 @@ void BattleAtmosphereRenderer::drawClassicGroundLighting(
                 }
             }
             flushSilhouetteBatch();
+            // Merge tight foot grounding ellipses into the same non-stacking shadow mask so they share exact tint with zero double-darkening.
+            if (soft_shadow_tex_)
+            {
+                vertices_.clear();
+                indices_.clear();
+                for (const auto& caster : silhouetteCasters)
+                {
+                    KysChess::BattleAtmosphere::appendClassicContactShadowQuad(caster, fw, fh, vertices_, indices_, true);
+                }
+                if (!indices_.empty())
+                {
+                    SDL_SetTextureBlendMode(soft_shadow_tex_.get(), accumBlend);
+                    engine->renderTexturedGeometry(soft_shadow_tex_.get(), vertices_, indices_);
+                    SDL_SetTextureBlendMode(soft_shadow_tex_.get(), SDL_BLENDMODE_BLEND);
+                }
+            }
         });
+
+    // Subtle under-sole grounding crease in Classic 2D screen space for characters standing inside deep wall/cloud shade.
+    if (soft_shadow_tex_ && !silhouetteCasters.empty())
+    {
+        vertices_.clear();
+        indices_.clear();
+        for (const auto& caster : silhouetteCasters)
+        {
+            KysChess::BattleAtmosphere::appendClassicContactShadowQuad(caster, fw, fh, vertices_, indices_, false);
+        }
+        if (!indices_.empty())
+        {
+            SDL_SetTextureBlendMode(soft_shadow_tex_.get(), SDL_BLENDMODE_BLEND);
+            engine->renderTexturedGeometry(soft_shadow_tex_.get(), vertices_, indices_);
+        }
+    }
 }
 
 void BattleAtmosphereRenderer::drawPaperGroundLighting(
@@ -498,6 +549,23 @@ void BattleAtmosphereRenderer::drawPaperGroundLighting(
                 }
             }
             flushPaperSilhouetteBatch();
+            // Merge tight foot grounding ellipses into the non-stacking shadow mask for seamless tint matching.
+            if (soft_shadow_tex_)
+            {
+                ground_quads_.clear();
+                for (const auto& caster : silhouetteCasters)
+                {
+                    if (caster.contactRadius > 0.0f && caster.opacity > 0.0f)
+                    {
+                        ground_quads_.push_back(KysChess::BattleAtmosphere::paperContactShadow(caster, true));
+                    }
+                }
+                if (!ground_quads_.empty())
+                {
+                    batchTex = soft_shadow_tex_.get();
+                    flushPaperSilhouetteBatch();
+                }
+            }
         });
 }
 

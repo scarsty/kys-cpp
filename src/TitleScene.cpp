@@ -374,6 +374,7 @@ UiTask<void> TitleScene::run(UiFlow& ui)
         uiLoads.addTextureGroup("操作圖示", "chess-preparation", ScenePreloader::LoadPolicy::Optional);
         uiLoads.addTextureGroup("羈絆圖示", "chess-synergies", ScenePreloader::LoadPolicy::Optional);
         uiLoads.addTextureGroup("狀態圖示", "chess-status", ScenePreloader::LoadPolicy::Optional);
+        uiLoads.addTextureGroup("賽程橫幅", "chess-stage-strips", ScenePreloader::LoadPolicy::Optional);
         for (const auto pack : KysChess::requiredBiomeKitPacksForSubMap(53))
         {
             uiLoads.addTextureGroup("場景模組", std::string(KysChess::biomeKitTextureGroup(pack)), ScenePreloader::LoadPolicy::Required);

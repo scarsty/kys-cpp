@@ -94,10 +94,15 @@ struct TextureWarpper
     void load(bool optional = false, bool whiteMask = false);
     void createWhiteTexture();
     const std::optional<Rect>& alphaBounds() const { return alpha_bounds_; }
+    const SpriteShadowFootprint& shadowFootprint(int i = 0) const
+    {
+        return shadow_footprints_[i >= 0 && i < SUB_TEXTURE_COUNT ? i : 0];
+    }
 
 private:
     void destory();
     std::optional<Rect> alpha_bounds_;
+    SpriteShadowFootprint shadow_footprints_[SUB_TEXTURE_COUNT]{};
 };
 
 struct TextureGroup

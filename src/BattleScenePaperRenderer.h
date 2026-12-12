@@ -174,6 +174,10 @@ private:
     std::unique_ptr<Texture, decltype(&SDL_DestroyTexture)> paper_ground_layer_{nullptr, SDL_DestroyTexture};
     bool paper_ground_layer_ready_{};
     std::vector<Pointf> paper_fog_grid_;
+    std::vector<float> paper_fog_alpha_;
+    int paper_fog_stride_{};
+    float paper_fog_horizon_start_{};
+    float paper_fog_horizon_end_{};
     std::vector<FPoint> paper_mesh_destination_, paper_mesh_uv_;
     std::vector<int> paper_mesh_indices_;
     std::vector<Pointf> paper_fog_visible_vertices_;

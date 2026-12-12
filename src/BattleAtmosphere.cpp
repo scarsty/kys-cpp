@@ -175,21 +175,27 @@ float smoothValueNoise2D(float x, float y, int period, std::uint32_t seed)
 
 constexpr float kRadialU0 = 0.5f / 128.0f;
 constexpr float kRadialU1 = 61.5f / 128.0f;
-// Place the feet inside the ellipse while retaining its full projected length.
+// Place the feet inside the opaque core of the radial ellipse while retaining its full projected length.
 constexpr float kRadialBehindFeet = 0.28f;
 
 SDL_FPoint radialShadowRight(SDL_FPoint ray)
 {
     const float length = std::hypot(ray.x, ray.y);
+    if (length < 1e-4f) return { 1.0f, 0.0f };
     return { -ray.y / length, ray.x / length };
 }
 
 // The smaller altitude of the projected parallelogram controls its pixel coverage.
+// Blend in the soft radial canopy/body shadow before tall tree silhouettes collapse into thin ribbons,
+// while preserving the crisp 3..9.5 px transition range for character-sized casters.
 float silhouetteLayerWeight(SDL_FPoint ray, SDL_FPoint right, float width, float height, bool radial)
 {
+    const float rayLen = std::max(0.01f, std::hypot(ray.x, ray.y));
     const float cross = std::abs(right.x * ray.y - right.y * ray.x);
-    const float thickness = cross * std::min(height, width / std::hypot(ray.x, ray.y));
-    const float t = std::clamp((thickness - 3.0f) / 6.0f, 0.0f, 1.0f);
+    const float thickness = cross * std::min(height, width / rayLen);
+    const float minSpan = std::min(width, height);
+    const float fullThickness = std::max(9.0f, minSpan * 0.16f);
+    const float t = std::clamp((thickness - 3.0f) / std::max(6.0f, fullThickness - 3.0f), 0.0f, 1.0f);
     // The mask accumulates with MAX, so one layer must stay at full weight.
     return std::min(1.0f, 2.0f * (radial ? 1.0f - t : t));
 }
@@ -474,7 +480,7 @@ BattleAtmosphereProfile applyThemeAtmosphere(
     switch (theme)
     {
     case BiomeThemeOverride::SpringBamboo:
-        p.sun = { 188.0f, 57.0f };
+        p.sun = { 215.0f, 44.0f };
         p.preset = BattleAtmospherePreset::BambooHermitage;
         p.weather = BattleWeatherKind::ForestLeaves;
         p.cloudSunColor = { 255, 253, 244, 255 };
@@ -483,7 +489,7 @@ BattleAtmosphereProfile applyThemeAtmosphere(
         p.particleCount = 24;
         break;
     case BiomeThemeOverride::JiangnanRiverside:
-        p.sun = { 188.0f, 48.0f };
+        p.sun = { 213.0f, 40.0f };
         p.preset = BattleAtmospherePreset::MistyMountainRain;
         p.weather = BattleWeatherKind::MountainMistRain;
         p.cloudSunColor = { 244, 252, 250, 255 };
@@ -492,7 +498,7 @@ BattleAtmosphereProfile applyThemeAtmosphere(
         p.particleCount = 34;
         break;
     case BiomeThemeOverride::SongshanAutumn:
-        p.sun = { 193.0f, 30.0f };
+        p.sun = { 211.0f, 30.0f };
         p.preset = BattleAtmospherePreset::SunsetRidge;
         p.weather = BattleWeatherKind::ForestLeaves;
         p.castShadowColor = { 30, 18, 36, 255 };
@@ -503,7 +509,7 @@ BattleAtmosphereProfile applyThemeAtmosphere(
         p.particleCount = 38;
         break;
     case BiomeThemeOverride::SnowPeak:
-        p.sun = { 198.0f, 58.0f };
+        p.sun = { 217.0f, 45.0f };
         p.preset = BattleAtmospherePreset::SnowMountain;
         p.weather = BattleWeatherKind::SnowFlurries;
         p.castShadowColor = { 24, 46, 92, 255 };
@@ -513,7 +519,7 @@ BattleAtmosphereProfile applyThemeAtmosphere(
         p.particleCount = 52;
         break;
     case BiomeThemeOverride::PalaceFinale:
-        p.sun = { 190.0f, 22.0f };
+        p.sun = { 210.0f, 27.0f };
         p.preset = BattleAtmospherePreset::SunsetRidge;
         p.weather = BattleWeatherKind::TempleIncense;
         p.castShadowColor = { 34, 14, 28, 255 };
@@ -525,7 +531,7 @@ BattleAtmosphereProfile applyThemeAtmosphere(
         p.particleCount = 36;
         break;
     case BiomeThemeOverride::SanctumGauntlet:
-        p.sun = { 182.0f, 24.0f };
+        p.sun = { 212.0f, 31.0f };
         p.preset = BattleAtmospherePreset::TreasureCavern;
         p.weather = BattleWeatherKind::CavernDust;
         p.castShadowColor = { 20, 12, 32, 255 };
@@ -541,7 +547,7 @@ BattleAtmosphereProfile applyThemeAtmosphere(
 
     if (milestone)
     {
-        p.sun = { 192.0f, std::min(p.sun.elevationDegrees(), 26.0f) };
+        p.sun = { 211.0f, std::min(p.sun.elevationDegrees(), 29.0f) };
         p.sunShaftColor = { 255, 196, 132, 255 };
         p.sunShaftAlpha = static_cast<std::uint8_t>(std::min(255, static_cast<int>(p.sunShaftAlpha) + 10));
         p.cloudSunColor = { 255, 232, 202, 255 };
@@ -576,7 +582,7 @@ BattleAtmosphereProfile BattleAtmosphere::profileForBattlefield(int battlefieldI
     switch (battlefieldId)
     {
     case 0:    // Snow Mountain Sect — brisk alpine snow flurries + icy drifting clouds
-        p.sun = { 198, 60 };
+        p.sun = { 217, 45 };
         p.preset = BattleAtmospherePreset::SnowMountain;
         p.weather = BattleWeatherKind::SnowFlurries;
         p.castShadowColor = { 24, 46, 92, 255 };
@@ -597,7 +603,7 @@ BattleAtmosphereProfile BattleAtmosphere::profileForBattlefield(int battlefieldI
         p.particleCount = 52;
         break;
     case 5:    // Kongtong Whitewall — cool misty mountain courtyard with intermittent light drizzle
-        p.sun = { 185, 48 };
+        p.sun = { 213, 40 };
         p.preset = BattleAtmospherePreset::MistyMountainRain;
         p.weather = BattleWeatherKind::MountainMistRain;
         p.castShadowColor = { 16, 26, 46, 255 };
@@ -618,7 +624,7 @@ BattleAtmosphereProfile BattleAtmosphere::profileForBattlefield(int battlefieldI
         p.particleCount = 44;
         break;
     case 10:   // Taishan Sect — warm golden-dusk mountain ridge with sweeping clouds
-        p.sun = { 193, 25 };
+        p.sun = { 211, 29 };
         p.preset = BattleAtmospherePreset::SunsetRidge;
         p.weather = BattleWeatherKind::ForestLeaves;
         p.castShadowColor = { 24, 14, 38, 255 };
@@ -639,7 +645,7 @@ BattleAtmosphereProfile BattleAtmosphere::profileForBattlefield(int battlefieldI
         p.particleCount = 26;
         break;
     case 16:   // Treasure Cavern — warm flickering torch pools + cavern dust
-        p.sun = { 165, 52 };
+        p.sun = { 214, 42 };
         p.preset = BattleAtmospherePreset::TreasureCavern;
         p.weather = BattleWeatherKind::CavernDust;
         p.castShadowColor = { 6, 10, 18, 255 };
@@ -660,7 +666,7 @@ BattleAtmosphereProfile BattleAtmosphere::profileForBattlefield(int battlefieldI
         p.particleCount = 26;
         break;
     case 20:   // Emei Temple Hall — interior clerestory sunbeams + rising incense
-        p.sun = { 203, 66 };
+        p.sun = { 216, 46 };
         p.preset = BattleAtmospherePreset::TempleHall;
         p.weather = BattleWeatherKind::TempleIncense;
         p.castShadowColor = { 14, 16, 32, 255 };
@@ -680,7 +686,7 @@ BattleAtmosphereProfile BattleAtmosphere::profileForBattlefield(int battlefieldI
     case 4:    // Wood Fence Yard — warm autumn courtyard breeze
     case 24:   // Forest Clearing — deep sunlit dappled woods
     case ChessRiversideMap::BattlefieldId:
-        p.sun = { 166, 50 };
+        p.sun = { 213, 40 };
         p.preset = BattleAtmospherePreset::ForestBreeze;
         p.weather = BattleWeatherKind::ForestLeaves;
         p.castShadowColor = { 12, 20, 34, 255 };
@@ -732,7 +738,7 @@ BattleAtmosphereProfile BattleAtmosphere::profileForSubMap(
     BattleAtmosphereProfile p = profileForBattlefield(24);
     if (submapId == 53)
     {
-        p.sun = { 188, 57 };
+        p.sun = { 215, 44 };
         p.preset = BattleAtmospherePreset::BambooHermitage;
         p.weather = BattleWeatherKind::ForestLeaves;
         p.cloudSunColor = { 255, 253, 244, 255 };
@@ -1322,6 +1328,81 @@ void BattleAtmosphere::buildCastShadowQuads(
     }
 }
 
+BattleSilhouetteCaster BattleAtmosphere::makeClassicSilhouetteCaster(
+    SDL_Texture* rawTex,
+    SDL_Rect frameSrc,
+    float texW,
+    float texH,
+    float texDx,
+    float texDy,
+    float drawnFootX,
+    float drawnFootY,
+    float scale,
+    float opacity,
+    const SpriteShadowFootprint& footprint,
+    float contactRadius,
+    float contactOpacity,
+    bool clampRootToGround,
+    float altitude)
+{
+    const float originX = drawnFootX - texDx;
+    const float originY = drawnFootY - texDy;
+    const float fullScaledW = texW * scale;
+    const float fullScaledH = texH * scale;
+    if (footprint.valid && footprint.solidBounds.w > 0 && footprint.solidBounds.h > 0)
+    {
+        const int sx = std::clamp(footprint.solidBounds.x, 0, frameSrc.w);
+        const int sy = std::clamp(footprint.solidBounds.y, 0, frameSrc.h);
+        const int sw = std::clamp(footprint.solidBounds.w, 0, frameSrc.w - sx);
+        const int sh = std::clamp(footprint.solidBounds.h, 0, frameSrc.h - sy);
+        if (sw > 0 && sh > 0)
+        {
+            const float footX = originX + footprint.refX * scale;
+            const float footY = originY + footprint.refY * scale;
+            const float solidOriginX = originX + static_cast<float>(sx) * scale;
+            const float solidOriginY = originY + static_cast<float>(sy) * scale;
+            const float scaledW = static_cast<float>(sw) * scale;
+            const float scaledH = static_cast<float>(sh) * scale;
+            return {
+                .texture = rawTex,
+                .srcRect = SDL_Rect{ frameSrc.x + sx, frameSrc.y + sy, sw, sh },
+                .footX = footX,
+                .footY = footY,
+                .dx = footX - solidOriginX,
+                .dy = footY - solidOriginY,
+                .scaledW = scaledW,
+                .scaledH = scaledH,
+                .opacity = opacity,
+                .contentW = scaledW,
+                .contentH = scaledH,
+                .contactRadius = contactRadius,
+                .contactOpacity = contactOpacity,
+                .clampRootToGround = true,
+                .altitude = altitude,
+                .groundSlope = footprint.slope,
+            };
+        }
+    }
+    return {
+        .texture = rawTex,
+        .srcRect = frameSrc,
+        .footX = drawnFootX,
+        .footY = drawnFootY,
+        .dx = texDx,
+        .dy = texDy,
+        .scaledW = fullScaledW,
+        .scaledH = fullScaledH,
+        .opacity = opacity,
+        .contentW = fullScaledW,
+        .contentH = fullScaledH,
+        .contactRadius = contactRadius,
+        .contactOpacity = contactOpacity,
+        .clampRootToGround = clampRootToGround,
+        .altitude = altitude,
+        .groundSlope = 0.0f,
+    };
+}
+
 void BattleAtmosphere::appendClassicSilhouetteQuad(
     const BattleSunLight& sun,
     const BattleSilhouetteCaster& caster,
@@ -1339,58 +1420,177 @@ void BattleAtmosphere::appendClassicSilhouetteQuad(
     {
         return;
     }
-    const float left = caster.footX - (radial ? caster.scaledW * 0.5f : caster.dx);
-    const float right = left + caster.scaledW;
-    const float top = caster.footY - (radial ? (1.0f - kRadialBehindFeet) * caster.scaledH : caster.dy);
-    const float bottom = top + caster.scaledH;
-
+    const float effectiveW = caster.contentW > 0.0f ? caster.contentW : caster.scaledW;
+    const float effectiveH = caster.contentH > 0.0f ? caster.contentH : caster.scaledH;
     const auto offset = sun.classicShadowPerZ();
-    const float weight = silhouetteLayerWeight(offset, { 1, 0 }, caster.scaledW, caster.scaledH, radial);
+    const float invBaseLen = 1.0f / std::hypot(1.0f, caster.groundSlope);
+    const SDL_FPoint baseRight{ invBaseLen, caster.groundSlope * invBaseLen };
+    const float weight = silhouetteLayerWeight(offset, baseRight, effectiveW, effectiveH, radial);
     if (weight == 0) return;
-    const auto rightAxis = radial ? radialShadowRight(offset) : SDL_FPoint{ 1, 0 };
-    auto project = [&](float x, float y) -> SDL_FPoint {
-        const float h = caster.footY - y;
-        return {
-            caster.footX + (x - caster.footX) * rightAxis.x + h * offset.x,
-            caster.footY + (x - caster.footX) * rightAxis.y + h * offset.y,
-        };
-    };
-    const SDL_FPoint pTL = project(left, top);
-    const SDL_FPoint pTR = project(right, top);
-    const SDL_FPoint pBR = project(right, bottom);
-    const SDL_FPoint pBL = project(left, bottom);
 
-    const float minX = std::min({ pTL.x, pTR.x, pBR.x, pBL.x });
-    const float maxX = std::max({ pTL.x, pTR.x, pBR.x, pBL.x });
-    const float minY = std::min({ pTL.y, pTR.y, pBR.y, pBL.y });
-    const float maxY = std::max({ pTL.y, pTR.y, pBR.y, pBL.y });
+    const SDL_FColor maskCol{ 0.0f, 0.0f, 0.0f, weight * std::clamp(caster.opacity, 0.0f, 1.0f) };
+    if (radial)
+    {
+        // Keep full width for character-sized sprites while capping tall wide trees so isometric radial canopies stay grounded.
+        const float halfW = effectiveW > 96.0f
+            ? 48.0f + (effectiveW - 96.0f) * 0.22f
+            : effectiveW * 0.5f;
+        const float left = caster.footX - halfW;
+        const float right = caster.footX + halfW;
+        const float top = caster.footY - (1.0f - kRadialBehindFeet) * effectiveH;
+        const float bottom = caster.footY + kRadialBehindFeet * effectiveH;
+        const SDL_FPoint rightAxis = radialShadowRight(offset);
+        auto projectRadial = [&](float x, float y) -> SDL_FPoint {
+            const float h = caster.footY - y + caster.altitude;
+            return {
+                caster.footX + (x - caster.footX) * rightAxis.x + h * offset.x,
+                caster.footY + (x - caster.footX) * rightAxis.y + h * offset.y,
+            };
+        };
+        const SDL_FPoint pTL = projectRadial(left, top);
+        const SDL_FPoint pTR = projectRadial(right, top);
+        const SDL_FPoint pBR = projectRadial(right, bottom);
+        const SDL_FPoint pBL = projectRadial(left, bottom);
+        const float minX = std::min({ pTL.x, pTR.x, pBR.x, pBL.x });
+        const float maxX = std::max({ pTL.x, pTR.x, pBR.x, pBL.x });
+        const float minY = std::min({ pTL.y, pTR.y, pBR.y, pBL.y });
+        const float maxY = std::max({ pTL.y, pTR.y, pBR.y, pBL.y });
+        if (maxX < 0.0f || minX > viewW || maxY < 0.0f || minY > viewH) return;
+        pushQuad(
+            vertices, indices,
+            pTL, pTR, pBR, pBL,
+            { kRadialU0, 0.0f }, { kRadialU1, 0.0f }, { kRadialU1, 1.0f }, { kRadialU0, 1.0f },
+            maskCol);
+        return;
+    }
+
+    const float left = caster.footX - caster.dx;
+    const float right = left + caster.scaledW;
+    const float top = caster.footY - caster.dy;
+    const float rawBottom = top + caster.scaledH;
+    const float u0 = static_cast<float>(caster.srcRect.x) / texW;
+    const float v0 = static_cast<float>(caster.srcRect.y) / texH;
+    const float u1 = static_cast<float>(caster.srcRect.x + caster.srcRect.w) / texW;
+    const float v1 = static_cast<float>(caster.srcRect.y + caster.srcRect.h) / texH;
+
+    struct SpriteClipVert { float x; float y; float u; float v; };
+    std::array<SpriteClipVert, 5> poly{};
+    std::size_t polyCount = 4;
+    const std::array<SpriteClipVert, 4> rectVerts{{
+        { left, top, u0, v0 },
+        { right, top, u1, v0 },
+        { right, rawBottom, u1, v1 },
+        { left, rawBottom, u0, v1 },
+    }};
+
+    auto groundYAt = [&](float x) -> float {
+        return caster.footY + caster.groundSlope * (x - caster.footX);
+    };
+
+    if (caster.clampRootToGround)
+    {
+        // Clip sprite geometry to y <= groundY(x) so baked ground shadows below feet/legs never project backward.
+        polyCount = 0;
+        for (std::size_t i = 0; i < 4; ++i)
+        {
+            const auto& a = rectVerts[i];
+            const auto& b = rectVerts[(i + 1) % 4];
+            const float da = groundYAt(a.x) - a.y;
+            const float db = groundYAt(b.x) - b.y;
+            const bool aIn = da >= 0.0f;
+            const bool bIn = db >= 0.0f;
+            if (aIn) poly[polyCount++] = a;
+            if (aIn != bIn)
+            {
+                const float t = da / (da - db);
+                poly[polyCount++] = {
+                    std::lerp(a.x, b.x, t),
+                    std::lerp(a.y, b.y, t),
+                    std::lerp(a.u, b.u, t),
+                    std::lerp(a.v, b.v, t),
+                };
+            }
+        }
+        if (polyCount < 3) return;
+    }
+    else
+    {
+        for (std::size_t i = 0; i < 4; ++i) poly[i] = rectVerts[i];
+    }
+
+    std::array<SDL_FPoint, 5> projected{};
+    float minX = 1e30f, maxX = -1e30f, minY = 1e30f, maxY = -1e30f;
+    for (std::size_t i = 0; i < polyCount; ++i)
+    {
+        const float gy = groundYAt(poly[i].x);
+        const float h = gy - poly[i].y + caster.altitude;
+        projected[i] = {
+            poly[i].x + h * offset.x,
+            gy + h * offset.y,
+        };
+        minX = std::min(minX, projected[i].x);
+        maxX = std::max(maxX, projected[i].x);
+        minY = std::min(minY, projected[i].y);
+        maxY = std::max(maxY, projected[i].y);
+    }
     if (maxX < 0.0f || minX > viewW || maxY < 0.0f || minY > viewH)
     {
         return;
     }
 
-    const float u0 = radial ? kRadialU0 : static_cast<float>(caster.srcRect.x) / texW;
-    const float v0 = radial ? 0.0f : static_cast<float>(caster.srcRect.y) / texH;
-    const float u1 = radial ? kRadialU1 : static_cast<float>(caster.srcRect.x + caster.srcRect.w) / texW;
-    const float v1 = radial ? 1.0f : static_cast<float>(caster.srcRect.y + caster.srcRect.h) / texH;
-    const SDL_FColor maskCol{ 0.0f, 0.0f, 0.0f, weight * std::clamp(caster.opacity, 0.0f, 1.0f) };
-    pushQuad(
-        vertices, indices,
-        pTL, pTR, pBR, pBL,
-        { u0, v0 }, { u1, v0 }, { u1, v1 }, { u0, v1 },
-        maskCol);
+    const int base = static_cast<int>(vertices.size());
+    for (std::size_t i = 0; i < polyCount; ++i)
+    {
+        vertices.push_back({ projected[i], maskCol, { poly[i].u, poly[i].v } });
+    }
+    for (std::size_t i = 1; i + 1 < polyCount; ++i)
+    {
+        indices.push_back(base);
+        indices.push_back(base + static_cast<int>(i));
+        indices.push_back(base + static_cast<int>(i + 1));
+    }
 }
 
-BattleGroundQuad BattleAtmosphere::paperContactShadow(const BattlePaperSilhouetteCaster& caster)
+void BattleAtmosphere::appendClassicContactShadowQuad(
+    const BattleSilhouetteCaster& caster,
+    float viewW,
+    float viewH,
+    std::vector<SDL_Vertex>& vertices,
+    std::vector<int>& indices,
+    bool maskMode)
+{
+    if (caster.contactRadius <= 0.0f || caster.opacity <= 0.0f) return;
+    if (!maskMode && caster.contactOpacity <= 0.0f) return;
+    const float rx = maskMode ? caster.contactRadius : caster.contactRadius * 0.80f;
+    const float ry = maskMode ? caster.contactRadius * 0.42f : caster.contactRadius * 0.34f;
+    const float x0 = caster.footX - rx;
+    const float x1 = caster.footX + rx;
+    const float y0 = caster.footY - ry;
+    const float y1 = caster.footY + ry;
+    if (x1 < 0.0f || x0 > viewW || y1 < 0.0f || y0 > viewH) return;
+    const SDL_FColor col = maskMode
+        ? SDL_FColor{ 0.0f, 0.0f, 0.0f, std::clamp(caster.opacity * 0.68f, 0.0f, 1.0f) }
+        : SDL_FColor{ 0.04f, 0.05f, 0.08f, std::clamp(caster.contactOpacity * caster.opacity, 0.0f, 1.0f) };
+    pushQuad(
+        vertices, indices,
+        { x0, y0 }, { x1, y0 }, { x1, y1 }, { x0, y1 },
+        { kRadialU0, 0.0f }, { kRadialU1, 0.0f }, { kRadialU1, 1.0f }, { kRadialU0, 1.0f },
+        col);
+}
+
+BattleGroundQuad BattleAtmosphere::paperContactShadow(const BattlePaperSilhouetteCaster& caster, bool maskMode)
 {
     const auto [x, y, z] = caster.anchor;
-    const float r = caster.contactRadius;
+    const float r = maskMode ? caster.contactRadius : caster.contactRadius * 0.80f;
+    const SDL_FColor col = maskMode
+        ? SDL_FColor{ 0.0f, 0.0f, 0.0f, std::clamp(caster.opacity * 0.90f, 0.0f, 1.0f) }
+        : SDL_FColor{ 0.04f, 0.05f, 0.08f, std::clamp(caster.contactOpacity * caster.opacity, 0.0f, 1.0f) };
     return {
         .wx = {x - r, x + r, x + r, x - r},
         .wy90 = {y - r, y - r, y + r, y + r},
         .u = {kRadialU0, kRadialU1, kRadialU1, kRadialU0},
         .v = {0, 0, 1, 1},
-        .color = {0, 0, 0, 0.48f * caster.opacity},
+        .color = col,
     };
 }
 
@@ -1406,9 +1606,13 @@ bool BattleAtmosphere::buildPaperSilhouetteQuad(
     {
         return false;
     }
+    const float rawHeight = caster.top - caster.bottom;
+    if (rawHeight <= 0.0f) return false;
+    const float effectiveW = caster.contentW > 0.0f ? caster.contentW : (caster.right - caster.left);
+    const float effectiveH = caster.contentH > 0.0f ? caster.contentH : rawHeight;
     const auto offset = sun.worldShadowPerZ();
     const SDL_FPoint paperRight{ caster.paperRight.x, caster.paperRight.y };
-    const float weight = silhouetteLayerWeight(offset, paperRight, caster.right - caster.left, caster.top - caster.bottom, radial);
+    const float weight = silhouetteLayerWeight(offset, paperRight, effectiveW, effectiveH, radial);
     if (weight == 0) return false;
     const auto rightAxis = radial ? radialShadowRight(offset) : paperRight;
     auto projectWorld = [&](float localX, float localZ) -> Pointf {
@@ -1418,22 +1622,44 @@ bool BattleAtmosphere::buildPaperSilhouetteQuad(
             0.0f,
         };
     };
-    const float height = caster.top - caster.bottom;
-    const float halfWidth = (caster.right - caster.left) * 0.5f;
-    const float left = radial ? -halfWidth : caster.left;
-    const float right = radial ? halfWidth : caster.right;
-    const float top = radial ? (1.0f - kRadialBehindFeet) * height : caster.top;
-    const float bottom = radial ? -kRadialBehindFeet * height : caster.bottom;
+
+    float left{}, right{}, top{}, bottom{};
+    float u0{}, v0{}, u1{}, v1{};
+    if (radial)
+    {
+        const float halfWidth = effectiveW > 96.0f
+            ? 48.0f + (effectiveW - 96.0f) * 0.26f
+            : effectiveW * 0.5f;
+        left = -halfWidth;
+        right = halfWidth;
+        top = (1.0f - kRadialBehindFeet) * effectiveH;
+        bottom = -kRadialBehindFeet * effectiveH;
+        u0 = kRadialU0;
+        v0 = 0.0f;
+        u1 = kRadialU1;
+        v1 = 1.0f;
+    }
+    else
+    {
+        left = caster.left;
+        right = caster.right;
+        top = caster.top;
+        // Clamp bottom to 0 on trees/props so baked ground-shadow padding below dy never projects backward toward the sun.
+        bottom = caster.clampRootToGround ? std::max(caster.bottom, 0.0f) : caster.bottom;
+        if (top <= bottom) return false;
+        const float keepFrac = (top - bottom) / rawHeight;
+        u0 = static_cast<float>(caster.srcRect.x) / texW;
+        v0 = static_cast<float>(caster.srcRect.y) / texH;
+        u1 = static_cast<float>(caster.srcRect.x + caster.srcRect.w) / texW;
+        v1 = std::lerp(v0, static_cast<float>(caster.srcRect.y + caster.srcRect.h) / texH, keepFrac);
+    }
+
     const Pointf pTL = projectWorld(left, top);
     const Pointf pTR = projectWorld(right, top);
     const Pointf pBR = projectWorld(right, bottom);
     const Pointf pBL = projectWorld(left, bottom);
     outQuad.wx = { pTL.x, pTR.x, pBR.x, pBL.x };
     outQuad.wy90 = { pTL.y, pTR.y, pBR.y, pBL.y };
-    const float u0 = radial ? kRadialU0 : static_cast<float>(caster.srcRect.x) / texW;
-    const float v0 = radial ? 0.0f : static_cast<float>(caster.srcRect.y) / texH;
-    const float u1 = radial ? kRadialU1 : static_cast<float>(caster.srcRect.x + caster.srcRect.w) / texW;
-    const float v1 = radial ? 1.0f : static_cast<float>(caster.srcRect.y + caster.srcRect.h) / texH;
     outQuad.u = { u0, u1, u1, u0 };
     outQuad.v = { v0, v0, v1, v1 };
     outQuad.color = { 0.0f, 0.0f, 0.0f, weight * std::clamp(caster.opacity, 0.0f, 1.0f) };

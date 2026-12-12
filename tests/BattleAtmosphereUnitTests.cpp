@@ -3,6 +3,7 @@
 #include "BattleSceneRenderMath.h"
 #include "BiomeKit.h"
 #include "Camera.h"
+#include "ChessBattleMapCatalog.h"
 #include "PaperSky.h"
 
 #include <catch2/catch_test_macros.hpp>
@@ -281,8 +282,10 @@ TEST_CASE("BattleAtmosphere builds bounded directional cast shadows and suppress
         const auto fencePlan = resolveBattlefieldBiomeKit(fenceBf);
         REQUIRE(fencePlan.has_value());
         std::vector<BattleCastShadow> paperShadows;
+        auto fenceProfile = BattleAtmosphere::profileForBattlefield(4);
+        fenceProfile.sun = { 166.0f, 50.0f };
         BattleAtmosphere::buildCastShadows(
-            *fencePlan, BattleAtmosphere::profileForBattlefield(4), Point{ 20, 21 }, 6, 6,
+            *fencePlan, fenceProfile, Point{ 20, 21 }, 6, 6,
             paperShadows, {}, 0, BattleShadowLayout::Paper25D);
         // Middle fence cell (20,21) exposes east face at x=21.0 spanning y=[21,22] and casts strictly past x=21.0.
         bool foundMiddleEast = false;
@@ -1104,7 +1107,8 @@ TEST_CASE("BattleAtmosphere non-stacking silhouette shadows, dynamic shadow tint
 
         const auto plan = resolveBattlefieldBiomeKit(bf);
         REQUIRE(plan.has_value());
-        const auto profile = BattleAtmosphere::profileForBattlefield(8);
+        auto profile = BattleAtmosphere::profileForBattlefield(8);
+        profile.sun = { 161.56505f, 53.675575f };
         std::vector<BattleCastShadow> shadows;
         BattleAtmosphere::buildCastShadows(*plan, profile, Point{ 21, 20 }, 8, 8, shadows);
         // True 2D convex-polygon (SAT) interior overlap test between a WallStrip quad and blocker rect [rx0,rx1]x[ry0,ry1].
@@ -1275,6 +1279,9 @@ TEST_CASE("BattleAtmosphere non-stacking silhouette shadows, dynamic shadow tint
             return paperBf;
         };
 
+        auto paperWallProfile = BattleAtmosphere::profileForBattlefield(8);
+        paperWallProfile.sun = { 161.56505f, 53.675575f };
+
         // 6a. Unobstructed run (20,20) + (21,20) emits 1 full unclipped strip for (20,20)'s north face.
         {
             const auto bfOpen = makePaperWallBf({ { 20, 20 }, { 21, 20 } });
@@ -1282,7 +1289,7 @@ TEST_CASE("BattleAtmosphere non-stacking silhouette shadows, dynamic shadow tint
             REQUIRE(planOpen.has_value());
             std::vector<BattleCastShadow> shadowsOpen;
             BattleAtmosphere::buildCastShadows(
-                *planOpen, BattleAtmosphere::profileForBattlefield(8), Point{ 20, 20 }, 6, 6,
+                *planOpen, paperWallProfile, Point{ 20, 20 }, 6, 6,
                 shadowsOpen, {}, 0, BattleShadowLayout::Paper25D);
             const BattleCastShadow* north20 = nullptr;
             for (const auto& s : shadowsOpen)
@@ -1297,7 +1304,7 @@ TEST_CASE("BattleAtmosphere non-stacking silhouette shadows, dynamic shadow tint
                 }
             }
             REQUIRE(north20 != nullptr);
-            const auto ray = BattleAtmosphere::profileForBattlefield(8).sun.gridShadow(planOpen->at(20, 20).paperWallHeight);
+            const auto ray = paperWallProfile.sun.gridShadow(planOpen->at(20, 20).paperWallHeight);
             CHECK(std::abs(north20->castDx - ray.x) < 1e-4f);
             CHECK(std::abs(north20->castDy - ray.y) < 1e-4f);
         }
@@ -1354,9 +1361,9 @@ TEST_CASE("BattleAtmosphere non-stacking silhouette shadows, dynamic shadow tint
             REQUIRE(planCorner.has_value());
             std::vector<BattleCastShadow> shadowsCorner;
             BattleAtmosphere::buildCastShadows(
-                *planCorner, BattleAtmosphere::profileForBattlefield(8), Point{ 20, 20 }, 6, 6,
+                *planCorner, paperWallProfile, Point{ 20, 20 }, 6, 6,
                 shadowsCorner, {}, 0, BattleShadowLayout::Paper25D);
-            const auto fullRay = BattleAtmosphere::profileForBattlefield(8).sun.gridShadow(planCorner->at(20, 20).paperWallHeight);
+            const auto fullRay = paperWallProfile.sun.gridShadow(planCorner->at(20, 20).paperWallHeight);
             bool leftFullLength = false;
             bool rightClippedBeforeBlocker = false;
             for (const auto& s : shadowsCorner)
@@ -1389,9 +1396,9 @@ TEST_CASE("BattleAtmosphere non-stacking silhouette shadows, dynamic shadow tint
             REQUIRE(planFar.has_value());
             std::vector<BattleCastShadow> shadowsFar;
             BattleAtmosphere::buildCastShadows(
-                *planFar, BattleAtmosphere::profileForBattlefield(8), Point{ 20, 20 }, 6, 6,
+                *planFar, paperWallProfile, Point{ 20, 20 }, 6, 6,
                 shadowsFar, {}, 0, BattleShadowLayout::Paper25D);
-            const auto fullRay = BattleAtmosphere::profileForBattlefield(8).sun.gridShadow(planFar->at(20, 20).paperWallHeight);
+            const auto fullRay = paperWallProfile.sun.gridShadow(planFar->at(20, 20).paperWallHeight);
             bool leftFullLength = false;
             bool rightClipped = false;
             for (const auto& s : shadowsFar)
@@ -1473,7 +1480,7 @@ TEST_CASE("BattleAtmosphere non-stacking silhouette shadows, dynamic shadow tint
             const auto bfEdge = makePaperWallBf({ { 20, 1 }, { 21, 0 } });
             const auto planEdge = resolveBattlefieldBiomeKit(bfEdge);
             REQUIRE(planEdge.has_value());
-            const auto edgeProfile = BattleAtmosphere::profileForBattlefield(8);
+            const auto edgeProfile = paperWallProfile;
 
             // Classic: caster (20,1) + blocker (21,0) — north strip clips cleanly at y=0 without entering (21,0) or (20.79, 0.05).
             {
@@ -2130,4 +2137,128 @@ TEST_CASE("Fallback and mask shadows use the same elevation-dependent color", "[
         CHECK(tint.g == composite(color.g));
         CHECK(tint.b == composite(color.b));
     }
+}
+
+TEST_CASE("All atmosphere presets keep Classic 2D shadow projections well off horizontal", "[chess][atmosphere]")
+{
+    auto checkSlope = [](const BattleAtmosphereProfile& profile) {
+        const auto offset = profile.sun.classicShadowPerZ();
+        REQUIRE(std::abs(offset.x) > 0.1f);
+        // Classic 2D foreshortens Y by 0.5x; require a rightward low-sun angle (>= 15.5 deg) and full vertical depth (>= 0.25).
+        CHECK(std::abs(offset.y) / std::abs(offset.x) >= 0.28f);
+        CHECK(std::abs(offset.y) >= 0.25f);
+    };
+    for (int id : { 0, 4, 5, 8, 10, 16, 20, 23, 24, ChessRiversideMap::BattlefieldId })
+    {
+        checkSlope(BattleAtmosphere::profileForBattlefield(id));
+    }
+    for (BiomeThemeOverride theme : {
+             BiomeThemeOverride::None,
+             BiomeThemeOverride::SpringBamboo,
+             BiomeThemeOverride::JiangnanRiverside,
+             BiomeThemeOverride::SongshanAutumn,
+             BiomeThemeOverride::SnowPeak,
+             BiomeThemeOverride::PalaceFinale,
+             BiomeThemeOverride::SanctumGauntlet,
+         })
+    {
+        checkSlope(BattleAtmosphere::profileForSubMap(53, theme, false));
+        checkSlope(BattleAtmosphere::profileForSubMap(53, theme, true));
+    }
+}
+
+TEST_CASE("Shadow footprint ignores baked faint shadows and pins diagonal prop legs to ground", "[chess][atmosphere]")
+{
+    // Build a synthetic 2-legged isometric SE gong-stand sprite (100x120) with baked alpha=50 ground shadow below the legs.
+    std::unique_ptr<SDL_Surface, decltype(&SDL_DestroySurface)> surface{
+        SDL_CreateSurface(100, 120, SDL_PIXELFORMAT_RGBA32), SDL_DestroySurface
+    };
+    REQUIRE(surface != nullptr);
+    SDL_FillSurfaceRect(surface.get(), nullptr, 0);
+    auto fillAlpha = [&](int x0, int y0, int x1, int y1, Uint8 alpha) {
+        auto* pixels = static_cast<Uint8*>(surface->pixels);
+        for (int y = y0; y < y1; ++y)
+        {
+            auto* row = pixels + y * surface->pitch;
+            for (int x = x0; x < x1; ++x)
+            {
+                row[x * 4 + 0] = 200;
+                row[x * 4 + 1] = 40;
+                row[x * 4 + 2] = 40;
+                row[x * 4 + 3] = alpha;
+            }
+        }
+    };
+    // Baked translucent ground shadow below both legs (drawn first so solid legs sit on top; must be ignored by footprint).
+    fillAlpha(10, 80, 90, 118, 50);
+    // Crossbar + left leg ending at y=80 + right leg ending at y=100 (slope = +20 / 40 = +0.50).
+    fillAlpha(20, 10, 72, 24, 255);
+    fillAlpha(20, 10, 30, 80, 255);
+    fillAlpha(60, 20, 70, 100, 255);
+
+    const auto fp = computeSpriteShadowFootprint(*surface);
+    REQUIRE(fp.valid);
+    CHECK(fp.solidBounds.x == 20);
+    CHECK(fp.solidBounds.y == 10);
+    CHECK(fp.solidBounds.w == 52);
+    CHECK(fp.solidBounds.h == 90);
+    CHECK(std::abs(fp.slope - 0.50f) <= 0.08f);
+
+    // Verify both legs sit on the ground baseline (h ~= 0) and clipped intersections interpolate atlas UVs accurately.
+    int dummyTex = 0;
+    constexpr int kAtlasX = 32;
+    constexpr int kAtlasY = 48;
+    constexpr float kAtlasW = 256.0f;
+    constexpr float kAtlasH = 256.0f;
+    const auto caster = BattleAtmosphere::makeClassicSilhouetteCaster(
+        reinterpret_cast<SDL_Texture*>(&dummyTex),
+        SDL_Rect{ kAtlasX, kAtlasY, 100, 120 },
+        100.0f, 120.0f, 50.0f, 100.0f,
+        300.0f, 400.0f, 1.0f, 1.0f, fp);
+    std::vector<SDL_Vertex> verts;
+    std::vector<int> indices;
+    const BattleSunLight sun{ 211.0f, 30.0f };
+    BattleAtmosphere::appendClassicSilhouetteQuad(sun, caster, false, kAtlasW, kAtlasH, 1280.0f, 720.0f, verts, indices);
+    REQUIRE(verts.size() == 5);
+    REQUIRE(indices.size() == 9);
+
+    const float originX = 300.0f - 50.0f;
+    const float originY = 400.0f - 100.0f;
+    const float leftX = originX + static_cast<float>(fp.solidBounds.x);
+    const float rightLegX = originX + 60.0f;
+    const float groundAtLeft = caster.footY + caster.groundSlope * (leftX - caster.footX);
+    const float groundAtRightLeg = caster.footY + caster.groundSlope * (rightLegX - caster.footX);
+    const float expectedLeftLegY = originY + 80.0f;
+    const float expectedRightLegY = originY + 100.0f;
+    CHECK(std::abs(groundAtLeft - expectedLeftLegY) <= 1.0f);
+    CHECK(std::abs(groundAtRightLeg - expectedRightLegY) <= 1.0f);
+
+    // Clipping the bottom-left corner off the solid rect creates a pentagon with exact ground-line intersections:
+    // 1) left edge clip at (leftX, groundAtLeft), 2) bottom edge clip at (bottomClipX, rawBottomY) (both h == 0).
+    const float rawBottomY = originY + static_cast<float>(fp.solidBounds.y + fp.solidBounds.h);
+    const float bottomClipX = caster.footX + (rawBottomY - caster.footY) / caster.groundSlope;
+    const float expectedLeftU = static_cast<float>(kAtlasX + fp.solidBounds.x) / kAtlasW;
+    const float expectedLeftV = (static_cast<float>(kAtlasY) + (groundAtLeft - originY)) / kAtlasH;
+    const float expectedBottomClipU = (static_cast<float>(kAtlasX) + (bottomClipX - originX)) / kAtlasW;
+    const float expectedBottomClipV = static_cast<float>(kAtlasY + fp.solidBounds.y + fp.solidBounds.h) / kAtlasH;
+    bool matchedLeftClip = false;
+    bool matchedBottomClip = false;
+    for (const auto& v : verts)
+    {
+        CHECK(v.position.x >= leftX - 1.0f);
+        if (std::abs(v.position.x - leftX) < 0.05f && std::abs(v.position.y - groundAtLeft) < 0.05f)
+        {
+            CHECK(std::abs(v.tex_coord.x - expectedLeftU) < 0.002f);
+            CHECK(std::abs(v.tex_coord.y - expectedLeftV) < 0.002f);
+            matchedLeftClip = true;
+        }
+        if (std::abs(v.position.x - bottomClipX) < 0.05f && std::abs(v.position.y - rawBottomY) < 0.05f)
+        {
+            CHECK(std::abs(v.tex_coord.x - expectedBottomClipU) < 0.002f);
+            CHECK(std::abs(v.tex_coord.y - expectedBottomClipV) < 0.002f);
+            matchedBottomClip = true;
+        }
+    }
+    CHECK(matchedLeftClip);
+    CHECK(matchedBottomClip);
 }

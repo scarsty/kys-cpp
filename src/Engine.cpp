@@ -846,6 +846,7 @@ void Engine::renderNormalizedTextureMesh(Texture* texture, std::span<const FPoin
 void Engine::renderColoredMesh(std::span<const SDL_Vertex> vertices, std::span<const int> indices)
 {
     if (vertices.empty()) return;
+    SDL_SetRenderDrawBlendMode(renderer_, SDL_BLENDMODE_BLEND);
     SDL_RenderGeometry(renderer_, nullptr, vertices.data(), static_cast<int>(vertices.size()),
         indices.data(), static_cast<int>(indices.size()));
     ++render_times_;
@@ -1249,10 +1250,10 @@ void Engine::drawAnimatedRoundedRect(Color color, int x, int y, int w, int h, in
     const auto emitPixel = [&](float px, float py, double perimPos)
     {
         const double b = brightness(perimPos);
-        const float a = static_cast<float>(color.a * (0.15 + 0.85 * b) / 255.0);
-        const float r = static_cast<float>(std::min(255.0, color.r * (0.4 + 0.6 * b)) / 255.0);
-        const float g = static_cast<float>(std::min(255.0, color.g * (0.4 + 0.6 * b)) / 255.0);
-        const float bl = static_cast<float>(std::min(255.0, color.b * (0.4 + 0.6 * b)) / 255.0);
+        const float a = static_cast<float>(color.a * (0.30 + 0.70 * b) / 255.0);
+        const float r = static_cast<float>(std::min(255.0, color.r * (0.55 + 0.45 * b) + 65.0 * b * b) / 255.0);
+        const float g = static_cast<float>(std::min(255.0, color.g * (0.55 + 0.45 * b) + 65.0 * b * b) / 255.0);
+        const float bl = static_cast<float>(std::min(255.0, color.b * (0.55 + 0.45 * b) + 65.0 * b * b) / 255.0);
         const SDL_FColor fc{r, g, bl, a};
         vertices.push_back({{px, py}, fc, {}});
         vertices.push_back({{px + 1.0f, py}, fc, {}});

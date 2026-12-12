@@ -440,7 +440,7 @@ public:
     void renderTexturedGeometry(Texture* texture, std::span<const SDL_Vertex> vertices, std::span<const int> indices);
     void fillRoundedRect(Color color, int x, int y, int w, int h, int radius, BlendMode blend = BLENDMODE_BLEND) const;
     void drawRoundedRect(Color color, int x, int y, int w, int h, int radius, BlendMode blend = BLENDMODE_BLEND) const;
-    void drawAnimatedRoundedRect(Color color, int x, int y, int w, int h, int radius, double phase, int dotCount = 2, double dotLength = 0.12, BlendMode blend = BLENDMODE_BLEND) const;
+    void drawAnimatedRoundedRect(Color color, int x, int y, int w, int h, int radius, double phase, int dotCount = 2, double dotLength = 0.18, BlendMode blend = BLENDMODE_BLEND) const;
 
     void setRenderMainTexture() const { setRenderTarget(tex_); }
 

@@ -155,7 +155,7 @@ inline std::vector<PanelTextSourceRow> chessAbilityAttackSpeedDetails(
         rows.push_back({.text = std::format("加成 {:+}%", ability.attackSpeedBonusPct), .spacingAfter = 5,
             .tone = ability.attackSpeedBonusPct > 0 ? PanelTextTone::Effect : PanelTextTone::Inactive});
     if (ability.dashAttackSpeed)
-        rows.push_back({.text = std::format("衝刺 {:.2f}/秒", *ability.dashAttackSpeed), .tone = PanelTextTone::Context});
+        rows.push_back({.text = std::format("衝刺 {:.2f}攻擊/s", *ability.dashAttackSpeed), .tone = PanelTextTone::Context});
     return rows;
 }
 
@@ -186,7 +186,7 @@ inline ChessCharacterPresentation buildChessCharacterContent(const ChessGameCont
             .attackSpeed = ability.attackSpeed,
             .attackGeometry = ability.geometry,
             .attackSpeedDetails = chessAbilityAttackSpeedDetails(ability, stats),
-            .tooltip = std::format("{} · {} · 攻速 {:.2f}/秒",
+            .tooltip = std::format("{} · {} · {:.2f}攻擊/s",
                 chessAttackFormLabel(ability.form), chessMagicTypeLabel(ability.magicType), ability.attackSpeed),
             .details = panelTextRowsForEffectDescription(ability.effects, 0, 6) };
         result.abilities.push_back(std::move(entry));

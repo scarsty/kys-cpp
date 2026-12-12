@@ -308,7 +308,8 @@ void SubScene::drawBackground()
             }
         }
         shadow_casters_.clear();
-        auto appendSubCaster = [&](TextureWarpper* tex, int footX, int footY, float scale, std::optional<int> phase) {
+        auto appendSubCaster = [&](TextureWarpper* tex, int footX, int footY, float scale, std::optional<int> phase,
+            bool clampRootToGround, float contactRadius = 0.0f, float contactOpacity = 0.0f) {
             if (!tex) return;
             tex->load();
             const int frameIdx = phase
@@ -317,17 +318,22 @@ void SubScene::drawBackground()
             auto* rawTex = tex->getTexture(frameIdx);
             if (!rawTex) return;
             const Rect src = tex->sourceRect(frameIdx);
-            shadow_casters_.push_back({
-                .texture = rawTex,
-                .srcRect = SDL_Rect{ src.x, src.y, src.w, src.h },
-                .footX = static_cast<float>(footX),
-                .footY = static_cast<float>(footY),
-                .dx = static_cast<float>(tex->dx),
-                .dy = static_cast<float>(tex->dy),
-                .scaledW = static_cast<float>(tex->w) * scale,
-                .scaledH = static_cast<float>(tex->h) * scale,
-                .opacity = 1.0f,
-            });
+            shadow_casters_.push_back(KysChess::BattleAtmosphere::makeClassicSilhouetteCaster(
+                rawTex,
+                SDL_Rect{ src.x, src.y, src.w, src.h },
+                static_cast<float>(tex->w),
+                static_cast<float>(tex->h),
+                static_cast<float>(tex->dx),
+                static_cast<float>(tex->dy),
+                static_cast<float>(footX),
+                static_cast<float>(footY),
+                scale,
+                1.0f,
+                tex->shadowFootprint(frameIdx),
+                contactRadius,
+                contactOpacity,
+                clampRootToGround,
+                0.0f));
         };
         for (int sum = -view_sum_region_ - 4; sum <= view_sum_region_ + 20; sum++)
         {
@@ -355,32 +361,36 @@ void SubScene::drawBackground()
                 const bool eventReplacesBuilding = eventKitRef.valid() && (bldgNum == 1233 || bldgNum == 1234);
 
                 const auto& cell = biome_kit_plan_->at(ix, iy);
+                auto isHostSprite = [](KysChess::BiomeKitSpriteRef ref) {
+                    return ref.pack == KysChess::BiomeKitPack::MountainSect
+                        && ref.spriteId == KysChess::SectKitSprite::kSuXinghe;
+                };
                 if (!eventReplacesBuilding)
                 {
-                    if (KysChess::BattleAtmosphere::castsSilhouetteShadow(cell.foregroundPrimary))
+                    for (const auto ref : { cell.foregroundPrimary, cell.foregroundSecondary })
                     {
+                        if (!KysChess::BattleAtmosphere::castsSilhouetteShadow(ref)) continue;
+                        const bool isHost = isHostSprite(ref);
                         appendSubCaster(
-                            resolveKitTexture(cell.foregroundPrimary), p.x, footY, KysChess::kBiomeKitSpriteScale, animPhase);
-                    }
-                    if (KysChess::BattleAtmosphere::castsSilhouetteShadow(cell.foregroundSecondary))
-                    {
-                        appendSubCaster(
-                            resolveKitTexture(cell.foregroundSecondary), p.x, footY, KysChess::kBiomeKitSpriteScale, animPhase);
+                            resolveKitTexture(ref), p.x, footY, KysChess::kBiomeKitSpriteScale, animPhase, true,
+                            isHost ? 11.0f : 0.0f, isHost ? 0.16f : 0.0f);
                     }
                 }
                 if (ix == man_x_ && iy == man_y_)
                 {
-                    appendSubCaster(textures->getTexture("smap", calManPic()), p.x, footY, 1.0f, std::nullopt);
+                    appendSubCaster(textures->getTexture("smap", calManPic()), p.x, footY, 1.0f, std::nullopt, true, 11.0f, 0.16f);
                 }
                 if (eventNum > 0)
                 {
                     if (kitEventTex)
                     {
-                        appendSubCaster(kitEventTex, p.x, footY, KysChess::kBiomeKitSpriteScale, animPhase);
+                        const bool isHost = isHostSprite(eventKitRef);
+                        appendSubCaster(kitEventTex, p.x, footY, KysChess::kBiomeKitSpriteScale, animPhase, true,
+                            isHost ? 11.0f : 0.0f, isHost ? 0.16f : 0.0f);
                     }
                     else if (!eventKitRef.valid())
                     {
-                        appendSubCaster(textures->getTexture("smap", eventNum), p.x, footY, 1.0f, std::nullopt);
+                        appendSubCaster(textures->getTexture("smap", eventNum), p.x, footY, 1.0f, std::nullopt, true, 11.0f, 0.16f);
                     }
                 }
             }
@@ -569,8 +579,79 @@ void SubScene::drawBackground()
     }
 }
 
+Point SubScene::resolvePointerTile(UiPoint uiPosition, int refX, int refY) const
+{
+    Point p = const_cast<SubScene*>(this)->getMousePosition(uiPosition, refX, refY);
+    std::optional<Point> hostPos;
+    int hostBh = 0;
+    std::optional<Point> tableCell;
+    if (!submap_info_)
+    {
+        if (const auto* hub = KysChess::findChessHubScene(submap_id_))
+        {
+            hostPos = hub->hostPos;
+            tableCell = Point{ hub->hostPos.x - 1, hub->hostPos.y + 1 };
+        }
+    }
+    else if (const auto* host = submap_info_->Event(0))
+    {
+        if (KysChess::resolveSubMapEventBiomeKitSprite(submap_id_, host->CurrentPic / 2).valid())
+        {
+            hostPos = Point{ host->X(), host->Y() };
+            hostBh = submap_info_->BuildingHeight(hostPos->x, hostPos->y) * (TILE_W / 18);
+        }
+    }
+    if (hostPos)
+    {
+        int uiW{}, uiH{};
+        Engine::getInstance()->getUISize(uiW, uiH);
+        if (uiW > 0 && uiH > 0)
+        {
+            const double sx = static_cast<double>(uiPosition.x) * (render_center_x_ * 2.0) / uiW;
+            const double sy = static_cast<double>(uiPosition.y) * (render_center_y_ * 2.0) / uiH;
+            const Point hostScreen = const_cast<SubScene*>(this)->getPositionOnRender(hostPos->x, hostPos->y, refX, refY);
+            const double hostBaseY = static_cast<double>(hostScreen.y - hostBh);
+            // Match Su Xinghe's centered torso/head on hostPos without stealing clicks from adjacent walkable tiles.
+            const bool hitHostVisual = sx >= hostScreen.x - 32 && sx <= hostScreen.x + 26
+                && sy >= hostBaseY - 102 && sy <= hostBaseY + 6;
+            if (hitHostVisual)
+            {
+                p = *hostPos;
+            }
+            else if (tableCell)
+            {
+                const Point tableScreen = const_cast<SubScene*>(this)->getPositionOnRender(tableCell->x, tableCell->y, refX, refY);
+                const bool hitTableVisual = sx >= tableScreen.x - 16 && sx <= tableScreen.x + 56
+                    && sy >= tableScreen.y - 58 && sy <= tableScreen.y + 14;
+                if (hitTableVisual)
+                {
+                    p = *tableCell;
+                }
+            }
+        }
+    }
+    return p;
+}
+
+void SubScene::updateHoverCursor(UiPoint uiPosition)
+{
+    const Point p = resolvePointerTile(uiPosition, view_x_, view_y_);
+    cursor_x_ = p.x;
+    cursor_y_ = p.y;
+}
+
 Widget::PointerResult SubScene::onPointerEvent(const PointerEvent& event)
 {
+    if (event.phase == PointerPhase::Motion)
+    {
+        if (event.insidePresent && (!last_motion_pointer_ || *last_motion_pointer_ != event.uiPosition))
+        {
+            last_motion_pointer_ = event.uiPosition;
+            walk_target_.reset();
+            updateHoverCursor(event.uiPosition);
+        }
+        return PointerResult::Ignored;
+    }
     if (event.button != SDL_BUTTON_LEFT)
     {
         return PointerResult::Ignored;
@@ -604,43 +685,26 @@ Widget::PointerResult SubScene::onPointerEvent(const PointerEvent& event)
     const int x = man_x_;
     const int y = man_y_;
     setMouseEventPoint(-1, -1);
-    Point p = getMousePosition(event.uiPosition, x, y);
-    if (!submap_info_)
-    {
-        if (const auto* hub = KysChess::findChessHubScene(submap_id_))
-        {
-            int uiW{}, uiH{};
-            Engine::getInstance()->getUISize(uiW, uiH);
-            if (uiW > 0 && uiH > 0)
-            {
-                const double sx = static_cast<double>(event.uiPosition.x) * (render_center_x_ * 2.0) / uiW;
-                const double sy = static_cast<double>(event.uiPosition.y) * (render_center_y_ * 2.0) / uiH;
-                const Point hostScreen = getPositionOnRender(hub->hostPos.x, hub->hostPos.y, view_x_, view_y_);
-                const Point tableCell{ hub->hostPos.x - 1, hub->hostPos.y + 1 };
-                const Point tableScreen = getPositionOnRender(tableCell.x, tableCell.y, view_x_, view_y_);
-                const bool hitHostVisual = sx >= hostScreen.x - 12 && sx <= hostScreen.x + 44
-                    && sy >= hostScreen.y - 76 && sy <= hostScreen.y + 12;
-                const bool hitTableVisual = sx >= tableScreen.x - 8 && sx <= tableScreen.x + 68
-                    && sy >= tableScreen.y - 58 && sy <= tableScreen.y + 14;
-                if (hitHostVisual)
-                {
-                    p = hub->hostPos;
-                }
-                else if (hitTableVisual)
-                {
-                    p = tableCell;
-                }
-            }
-        }
-    }
+    const Point p = resolvePointerTile(event.uiPosition, view_x_, view_y_);
+    cursor_x_ = p.x;
+    cursor_y_ = p.y;
+    last_motion_pointer_ = event.uiPosition;
     way_que_.clear();
     if (isCannotPassEvent(p.x, p.y))
     {
-        FindWay(x, y, p.x, p.y);
-        if (!way_que_.empty())
+        if (calDistance(x, y, p.x, p.y) == 1)
         {
-            way_que_ = std::vector<Point>(way_que_.begin() + 1, way_que_.end());
+            way_que_.push_back({ x, y });
             setMouseEventPoint(p.x, p.y);
+        }
+        else
+        {
+            FindWay(x, y, p.x, p.y);
+            std::erase_if(way_que_, [=](const Point& point) { return point.x == p.x && point.y == p.y; });
+            if (!way_que_.empty())
+            {
+                setMouseEventPoint(p.x, p.y);
+            }
         }
     }
     else if (isCanPassEvent1(p.x, p.y) && calDistance(p.x, p.y, x, y) == 1)
@@ -652,6 +716,15 @@ Widget::PointerResult SubScene::onPointerEvent(const PointerEvent& event)
     {
         FindWay(x, y, p.x, p.y);
     }
+    // Pin the floor cursor onto the clicked destination tile while auto-walking so it does not drift with the camera.
+    if (!way_que_.empty())
+    {
+        walk_target_ = p;
+    }
+    else
+    {
+        walk_target_.reset();
+    }
     return PointerResult::Handled;
 }
 
@@ -659,6 +732,7 @@ UiTask<void> SubScene::openQuickChessMenu(UiFlow& ui)
 {
     // Preparation is an overlay layer; preserve character, camera, and scene animations when reopening.
     way_que_.clear();
+    walk_target_.reset();
     setMouseEventPoint(-1, -1);
     co_await chess_mod_->showContextMenu(ui);
     syncChessHubScene(true);
@@ -958,6 +1032,7 @@ UiTask<void> SubScene::advance(UiFlow ui)
     if (view.isExit(x, y) || view.isJumpSubScene(x, y))
     {
         view.way_que_.clear();
+        view.walk_target_.reset();
         view.total_step_ = 0;
     }
     // Keyboard movement: check the 4 directional keys.
@@ -968,6 +1043,9 @@ UiTask<void> SubScene::advance(UiFlow ui)
 
         if (pressed)
         {
+            view.way_que_.clear();
+            view.walk_target_.reset();
+            view.setMouseEventPoint(-1, -1);
             if (view.total_step_ < 1 || view.total_step_ >= view.first_step_delay_)
             {
                 view.changeTowardsByKey(pressed);
@@ -1015,7 +1093,19 @@ UiTask<void> SubScene::advance(UiFlow ui)
             //if (isExit(x, y)) { way_que_.clear(); }
         }
     }
-    view.calCursorPosition(view.view_x_, view.view_y_);
+    if (view.way_que_.empty())
+    {
+        view.walk_target_.reset();
+    }
+    if (view.walk_target_)
+    {
+        view.cursor_x_ = view.walk_target_->x;
+        view.cursor_y_ = view.walk_target_->y;
+    }
+    else
+    {
+        view.updateHoverCursor(PointerInput::instance().logicalPointerUiPosition());
+    }
 }
 
 UiTask<int> SubScene::run(UiFlow& ui)

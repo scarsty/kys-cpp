@@ -1,11 +1,13 @@
 #include "ChessProgressionScreen.h"
 
+#include "ChessGlossaryUi.h"
 #include "ChessPresentationHelpers.h"
 #include "ChessProgressionRules.h"
 #include "ChessUiCommon.h"
 #include "ChessUiStyle.h"
 #include "Engine.h"
 #include "Font.h"
+#include "PointerInput.h"
 #include "UIRenderer.h"
 #include "UiControls.h"
 #include "UiGeometry.h"
@@ -40,15 +42,7 @@ Color themeAccentColor(ChessStageThemeId theme, std::uint8_t alpha = 255)
 
 Color rewardKindColor(ChessProgressionRewardKind kind)
 {
-    switch (kind)
-    {
-    case ChessProgressionRewardKind::Equipment: return context;
-    case ChessProgressionRewardKind::TalentEquipment: return gold;
-    case ChessProgressionRewardKind::Neigong: return positive;
-    case ChessProgressionRewardKind::ForcedBan: return exclusive;
-    case ChessProgressionRewardKind::DivineWeaponShop: return gold;
-    }
-    return ink;
+    return progressionRewardTagVisual(kind).tint;
 }
 
 class ChessProgressionScreen final : public UiScreen<int>
@@ -112,7 +106,7 @@ private:
             }
             fillRect(frame, bg, Spacing::controlCorner);
 
-            const Color accent = current ? gold
+            const Color accent = current ? progressionCurrentIndicatorColor()
                 : node->isFinal ? negative
                 : node->isMilestone ? gold
                 : completed ? positive
@@ -121,7 +115,7 @@ private:
 
             if (current)
             {
-                attentionOutline(frame, gold, 2);
+                attentionOutline(frame, progressionCurrentIndicatorColor(), 3);
             }
             else if (state.focused)
             {
@@ -170,6 +164,7 @@ private:
         controls_->clearChilds();
         nodeControls_.clear();
         nodeFrames_.clear();
+        tagBadges_.clear();
         staticContent_ = {};
         inspectorContent_ = {};
 
@@ -262,23 +257,41 @@ private:
                     activeAct ? activeAct->title : "");
             Font::getInstance()->draw(progressText, Type::metadata, headerRect.x + 156, headerRect.y + 20, ink);
 
-            // Compact legend pills on the right of the header.
-            struct LegendItem { const char* label; Color color; };
-            constexpr std::array<LegendItem, 5> kLegend{{
-                { "關隘", gold },
-                { "裝備", context },
-                { "內功", positive },
-                { "封禁", exclusive },
-                { "敵械", negative },
+            // Compact restrained icon legend on the right of the header (hoverable for full descriptions).
+            struct LegendItem
+            {
+                const char* label;
+                ChessProgressionTagVisual visual;
+            };
+            const std::array<LegendItem, 5> kLegend{{
+                { "裝備", progressionRewardTagVisual(ChessProgressionRewardKind::Equipment) },
+                { "內功", progressionRewardTagVisual(ChessProgressionRewardKind::Neigong) },
+                { "封禁", progressionRewardTagVisual(ChessProgressionRewardKind::ForcedBan) },
+                { "神兵", progressionRewardTagVisual(ChessProgressionRewardKind::DivineWeaponShop) },
+                { "敵械", progressionEnemyArmedTagVisual() },
             }};
             int lx = headerRect.x + headerRect.w - 64;
             for (auto it = kLegend.rbegin(); it != kLegend.rend(); ++it)
             {
-                const int lw = Font::getTextDrawSize(it->label) * 7 + 20;
+                const int lw = 16 + 6 + Font::getTextDrawSize(it->label) * 7 + 12;
                 lx -= lw + 6;
-                fillRect({ lx, headerRect.y + 16, lw, 24 }, { 32, 29, 26, 220 }, 4);
-                fillRect({ lx + 5, headerRect.y + 22, 4, 12 }, it->color, 2);
-                Font::getInstance()->draw(it->label, 14, lx + 13, headerRect.y + 21, it->color);
+                const UiRect pill{ lx, headerRect.y + 16, lw, 24 };
+                fillRect(pill, { 28, 26, 24, 220 }, 4);
+                outlineRect(pill, { 148, 138, 124, 120 }, 4);
+                asset("chess-preparation", iconId(it->visual.icon), { pill.x + 5, pill.y + 4, 16, 16 }, false, it->visual.tint);
+                Font::getInstance()->draw(it->label, 14, pill.x + 25, pill.y + 5, ink);
+                tagBadges_.push_back({
+                    .frame = pill,
+                    .icon = it->visual.icon,
+                    .tint = it->visual.tint,
+                    .badgeText = it->label,
+                    .legendStyle = true,
+                    .infoCard = ChessInfoCardContent{
+                        .title = it->visual.title,
+                        .description = it->visual.summary,
+                        .titleColor = it->visual.tint,
+                    },
+                });
             }
 
             // Act labels and DAG connector lines.
@@ -407,39 +420,69 @@ private:
             Font::getInstance()->draw(badge, 13, bx + 4, frame.y + 7, badgeColor);
         }
 
-        // Bottom row: reward & threat micro-pills.
+        // Bottom row: restrained icon badges with per-icon hover tooltips.
+        constexpr Color tagBg{ 26, 24, 22, 215 };
+        constexpr Color tagBorder{ 148, 138, 124, 125 };
         int px = frame.x + 10;
-        const int py = frame.y + frame.h - 23;
+        const int py = frame.y + frame.h - 25;
         const int maxX = frame.x + frame.w - 6;
-        auto drawPill = [&](const std::string& text, Color color)
+        auto drawIconBadge = [&](const ChessProgressionTagVisual& vis, const std::string& countText, const std::string& detailText)
         {
-            const int pw = Font::getTextDrawSize(text) * 7 + 8;
+            const int iconSz = 16;
+            const int countW = countText.empty() ? 0 : displayTextAdvance(countText, 12) + 2;
+            const int pw = iconSz + 6 + countW;
             if (px + pw > maxX)
             {
                 return;
             }
-            fillRect({ px, py, pw, 18 }, { 22, 20, 18, 210 }, 3);
-            outlineRect({ px, py, pw, 18 }, { color.r, color.g, color.b, 130 }, 3);
-            Font::getInstance()->draw(text, 13, px + 4, py + 2, color);
+            const UiRect badge{ px, py, pw, 22 };
+            fillRect(badge, tagBg, 3);
+            outlineRect(badge, tagBorder, 3);
+            asset("chess-preparation", iconId(vis.icon), { badge.x + 3, badge.y + 3, iconSz, iconSz }, false, vis.tint);
+            if (!countText.empty())
+            {
+                Font::getInstance()->draw(countText, 12, badge.x + 3 + iconSz + 1, badge.y + 5, vis.tint);
+            }
+            tagBadges_.push_back({
+                .frame = badge,
+                .icon = vis.icon,
+                .tint = vis.tint,
+                .badgeText = countText,
+                .legendStyle = false,
+                .infoCard = ChessInfoCardContent{
+                    .title = vis.title,
+                    .description = detailText.empty() ? std::string(vis.summary) : detailText,
+                    .titleColor = vis.tint,
+                },
+            });
             px += pw + 4;
         };
 
         for (const auto& reward : node.rewards)
         {
-            drawPill(reward.shortLabel, rewardKindColor(reward.kind));
+            drawIconBadge(progressionRewardTagVisual(reward.kind), {}, reward.detail);
         }
         if (node.enemyEquipmentCount > 0)
         {
-            drawPill(std::format("械{}", node.enemyEquipmentCount), negative);
+            drawIconBadge(progressionEnemyArmedTagVisual(), std::to_string(node.enemyEquipmentCount),
+                std::format("敵方 {} 名棋子持械出戰（最高 {} 階{}）",
+                    node.enemyEquipmentCount, node.enemyEquipmentMaxTier,
+                    node.enemyDualEquipment ? " · 雙裝備" : ""));
         }
         else if (node.noEnemySynergy)
         {
-            drawPill("無羈絆", muted);
+            const int pw = Font::getTextDrawSize("無羈絆") * 6 + 8;
+            if (px + pw <= maxX)
+            {
+                fillRect({ px, py + 2, pw, 18 }, tagBg, 3);
+                outlineRect({ px, py + 2, pw, 18 }, { 120, 114, 106, 110 }, 3);
+                Font::getInstance()->draw("無羈絆", 12, px + 4, py + 5, muted);
+            }
         }
         else if (node.rewards.empty())
         {
             Font::getInstance()->draw(std::format("{}敵 · +{}金", node.enemyCount, node.baseGold),
-                13, px, py + 2, muted);
+                13, px, py + 4, muted);
         }
     }
 
@@ -630,11 +673,52 @@ private:
         UIRenderer::getInstance()->draw(inspectorContent_);
     }
 
+    void drawTopmostOverlay() override
+    {
+        if (!isInputOwner()) return;
+        auto& pointer = PointerInput::instance();
+        if (!pointer.hasMouseHover()) return;
+        const auto pos = pointer.logicalPointerUiPosition();
+        for (const auto& tag : tagBadges_)
+        {
+            if (!tag.frame.contains(pos)) continue;
+            const int radius = tag.legendStyle ? 4 : 3;
+            fillRect(tag.frame, activeFill, radius);
+            outlineRect(tag.frame, gold, radius);
+            if (tag.legendStyle)
+            {
+                asset("chess-preparation", iconId(tag.icon), { tag.frame.x + 5, tag.frame.y + 4, 16, 16 }, false, gold);
+                Font::getInstance()->draw(tag.badgeText, 14, tag.frame.x + 25, tag.frame.y + 5, gold);
+            }
+            else
+            {
+                asset("chess-preparation", iconId(tag.icon), { tag.frame.x + 3, tag.frame.y + 3, 16, 16 }, false, gold);
+                if (!tag.badgeText.empty())
+                {
+                    Font::getInstance()->draw(tag.badgeText, 12, tag.frame.x + 20, tag.frame.y + 5, gold);
+                }
+            }
+            drawChessInfoPreview(tag.infoCard, tag.frame);
+            return;
+        }
+    }
+
+    struct TagBadge
+    {
+        UiRect frame;
+        Icon icon;
+        Color tint;
+        std::string badgeText;
+        bool legendStyle{};
+        ChessInfoCardContent infoCard;
+    };
+
     const ChessGameSession& session_;
     ChessProgressionRoadmap roadmap_;
     UiFocusGroup* controls_{};
     std::vector<NodeControl*> nodeControls_;
     std::vector<UiRect> nodeFrames_;
+    std::vector<TagBadge> tagBadges_;
     UiRect graphRect_{};
     UiRect inspectorRect_{};
     UIRenderer::Drawing staticContent_;

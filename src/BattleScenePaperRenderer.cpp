@@ -192,6 +192,74 @@ std::optional<Pointf> defaultPaperCameraCenterFromRuntimeUnits(const BattleScene
     center.z = 0.0f;
     return BattleScenePaperRenderer::clampCameraCenter(center);
 }
+struct PaperGroundMetrics
+{
+    int earthBaseW{};
+    int earthBaseH{};
+    float originalW{};
+    float originalH{};
+    float textureW{};
+    float textureH{};
+    float sourceOffsetX{};
+    float sourceOffsetY{};
+    float minX{};
+    float minY{};
+    float maxX{};
+    float maxY{};
+    float edgeFadeDistance{};
+    float horizonFadeStart{};
+    float horizonFadeEnd{};
+    float radialCenterX{};
+    float radialCenterY{};
+    float radialFadeStart{};
+    float radialFadeEnd{};
+
+    [[nodiscard]] float surfaceOpacity(float worldX, float worldY) const
+    {
+        const float clampedX = std::clamp(worldX + sourceOffsetX, 0.0f, textureW);
+        const float clampedY = std::clamp(worldY + sourceOffsetY, 0.0f, textureH);
+        const float distanceToEdge = std::min(
+            std::min(clampedX, textureW - clampedX),
+            std::min(clampedY, textureH - clampedY));
+        const float edgeFade = smoothStep(0.0f, edgeFadeDistance, distanceToEdge);
+        float alpha = PAPER_GROUND_EDGE_MIN_ALPHA + (255.0f - PAPER_GROUND_EDGE_MIN_ALPHA) * edgeFade;
+        const float centerDx = clampedX - radialCenterX;
+        const float centerDy = clampedY - radialCenterY;
+        const float centerDistance = std::sqrt(centerDx * centerDx + centerDy * centerDy);
+        const float radialFade = 1.0f - smoothStep(radialFadeStart, radialFadeEnd, centerDistance);
+        alpha = std::min(alpha, 255.0f * radialFade);
+        return std::clamp(alpha, 0.0f, 255.0f) / 255.0f;
+    }
+};
+
+PaperGroundMetrics computePaperGroundMetrics(Texture* earth)
+{
+    PaperGroundMetrics m;
+    if (earth)
+    {
+        Engine::getTextureSize(earth, m.earthBaseW, m.earthBaseH);
+    }
+    // earth_base is stored at 2:1 isometric scale; sample directly with V * 0.5 to avoid a 13824x13824 copy.
+    m.originalW = static_cast<float>(COORD_COUNT * TILE_W * 2);
+    m.originalH = static_cast<float>(COORD_COUNT * TILE_W * 2);
+    m.textureW = static_cast<float>(std::max(1, m.earthBaseW > 0 ? m.earthBaseW : static_cast<int>(m.originalW)));
+    m.textureH = static_cast<float>(std::max(1, m.earthBaseH > 0 ? m.earthBaseH * 2 : static_cast<int>(m.originalH)));
+    m.sourceOffsetX = std::max(0.0f, (m.textureW - m.originalW) * 0.5f);
+    m.sourceOffsetY = std::max(0.0f, (m.textureH - m.originalH) * 0.5f);
+    m.minX = -m.sourceOffsetX;
+    m.minY = -m.sourceOffsetY;
+    m.maxX = m.textureW - m.sourceOffsetX;
+    m.maxY = m.textureH - m.sourceOffsetY;
+    m.edgeFadeDistance = static_cast<float>(TILE_W) * PAPER_GROUND_EDGE_FADE_TILE_COUNT;
+    m.horizonFadeStart = std::max(m.edgeFadeDistance, m.originalW * PAPER_GROUND_HORIZON_FADE_START_RATIO);
+    m.horizonFadeEnd = std::max(m.horizonFadeStart + m.edgeFadeDistance, m.originalW * PAPER_GROUND_HORIZON_FADE_END_RATIO);
+    m.radialCenterX = m.textureW * 0.5f;
+    m.radialCenterY = m.textureH * 0.5f;
+    const float radialBase = std::min(m.textureW, m.textureH);
+    m.radialFadeStart = radialBase * PAPER_GROUND_RADIAL_FADE_START_RATIO;
+    m.radialFadeEnd = radialBase * PAPER_GROUND_RADIAL_FADE_END_RATIO;
+    return m;
+}
 }    // namespace
 
 void BattleScenePaperRenderer::resetSky()
@@ -204,6 +272,9 @@ void BattleScenePaperRenderer::resetSky()
 void BattleScenePaperRenderer::invalidateGroundCache()
 {
     paper_ground_grid_.positions.clear();
+    paper_fog_grid_.clear();
+    paper_fog_alpha_.clear();
+    paper_fog_stride_ = 0;
     wall_projection_.reset();
     paper_ground_projection_.reset();
     paper_ground_layer_ready_ = false;
@@ -370,15 +441,47 @@ void BattleScenePaperRenderer::drawPaperFog(const Context& ctx, const Camera& ca
     const bool showFog = ctx.common.fogOfWarActive();
     const bool hasGroundLight = fog.hasLightInBounds({0, 0, .5f}, {fog.extent(), fog.extent(), .5f}, true);
     if (!showFog && !hasGroundLight) return;
-    constexpr int divisions = 64;
-    constexpr int stride = divisions + 1;
+    auto* earth = Engine::getInstance()->getTexture("earth_base");
+    const float extent = fog.extent();
     if (paper_fog_grid_.empty())
     {
-        paper_fog_grid_.reserve(stride * stride);
-        for (int y = 0; y <= divisions; ++y)
-            for (int x = 0; x <= divisions; ++x)
-                paper_fog_grid_.push_back({float(x) / divisions * fog.extent(),
-                    float(y) / divisions * fog.extent(), .5f});
+        // Match the actual extended Paper ground bounds and radial/edge opacity so fog never
+        // darkens the sky beyond the faded terrain perimeter or under texture-size clamps.
+        constexpr int divisions = 64;
+        constexpr int extDivs = 6;
+        const auto metrics = computePaperGroundMetrics(earth);
+        auto buildAxis = [&](float minVal, float maxVal) {
+            std::vector<float> coords;
+            coords.reserve(divisions + extDivs * 2 + 1);
+            if (minVal < -0.5f)
+            {
+                for (int i = 0; i < extDivs; ++i)
+                    coords.push_back(minVal + (0.0f - minVal) * (static_cast<float>(i) / extDivs));
+            }
+            for (int i = 0; i <= divisions; ++i)
+                coords.push_back(extent * (static_cast<float>(i) / divisions));
+            if (maxVal > extent + 0.5f)
+            {
+                for (int i = 1; i <= extDivs; ++i)
+                    coords.push_back(extent + (maxVal - extent) * (static_cast<float>(i) / extDivs));
+            }
+            return coords;
+        };
+        const auto xs = buildAxis(metrics.minX, metrics.maxX);
+        const auto ys = buildAxis(metrics.minY, metrics.maxY);
+        paper_fog_stride_ = static_cast<int>(xs.size());
+        paper_fog_horizon_start_ = metrics.horizonFadeStart;
+        paper_fog_horizon_end_ = metrics.horizonFadeEnd;
+        paper_fog_grid_.reserve(xs.size() * ys.size());
+        paper_fog_alpha_.reserve(xs.size() * ys.size());
+        for (float wy : ys)
+        {
+            for (float wx : xs)
+            {
+                paper_fog_grid_.push_back({wx, wy, .5f});
+                paper_fog_alpha_.push_back(metrics.surfaceOpacity(wx, wy));
+            }
+        }
     }
     auto& uv = paper_mesh_uv_;
     auto& world = paper_fog_visible_vertices_;
@@ -386,37 +489,36 @@ void BattleScenePaperRenderer::drawPaperFog(const Context& ctx, const Camera& ca
     world.clear();
     auto& vertices = paper_mesh_batch_.vertices;
     vertices.clear();
-    const float fogTexelsPerCell = float(fog.textureSize() - 1) / divisions;
-    projectVisibleGroundTiles(camera, paper_fog_grid_, stride, paper_mesh_destination_, paper_mesh_indices_,
+    const float size = static_cast<float>(fog.textureSize());
+    const float invExtent = 1.0f / std::max(1.0f, extent);
+    projectVisibleGroundTiles(camera, paper_fog_grid_, paper_fog_stride_, paper_mesh_destination_, paper_mesh_indices_,
         [&](int index, float depth) {
+            const Pointf& pos = paper_fog_grid_[index];
             if (showFog)
             {
-                const int x = index % stride, y = index / stride;
-                const float border = static_cast<float>(std::min({x, y, divisions - x, divisions - y}));
-                const float opacity = smoothStep(0, 4, border) * (1 - smoothStep(
-                    fog.extent() * PAPER_GROUND_HORIZON_FADE_START_RATIO,
-                    fog.extent() * PAPER_GROUND_HORIZON_FADE_END_RATIO, depth));
-                const float size = static_cast<float>(fog.textureSize());
+                const float horizonFade = smoothStep(paper_fog_horizon_start_, paper_fog_horizon_end_, depth);
+                const float opacity = std::min(paper_fog_alpha_[index], 1.0f - horizonFade);
+                const float uNorm = std::clamp(pos.x * invExtent, 0.0f, 1.0f);
+                const float vNorm = std::clamp(pos.y * invExtent, 0.0f, 1.0f);
                 vertices.push_back({paper_mesh_destination_.back(), {1, 1, 1, opacity},
-                    {(.5f + x * fogTexelsPerCell) / size, (.5f + y * fogTexelsPerCell) / size}});
+                    {(.5f + uNorm * (size - 1.0f)) / size, (.5f + vNorm * (size - 1.0f)) / size}});
             }
-            if (hasGroundLight) world.push_back(paper_fog_grid_[index]);
+            if (hasGroundLight) world.push_back(pos);
         });
     if (showFog)
     {
         Engine::getInstance()->renderTexturedGeometry(ctx.common.fogTexture(), vertices, paper_mesh_indices_);
         vertices.clear();
     }
-    if (!hasGroundLight) return;
-    auto* earth = Engine::getInstance()->getTexture("earth_base");
-    if (!earth) return;
+    if (!hasGroundLight || !earth) return;
     int width{}, height{};
     Engine::getTextureSize(earth, width, height);
-    const float offsetX = std::max(0.0f, (width - fog.extent()) * .5f);
-    const float offsetY = std::max(0.0f, (height - fog.extent() * .5f) * .5f);
+    const float offsetX = std::max(0.0f, (width - extent) * .5f);
+    const float offsetY = std::max(0.0f, (height - extent * .5f) * .5f);
     uv.resize(world.size());
     for (size_t i = 0; i < world.size(); ++i)
-        uv[i] = {world[i].x + offsetX, world[i].y * .5f + offsetY};
+        uv[i] = { std::clamp(world[i].x + offsetX, 0.0f, static_cast<float>(width)),
+            std::clamp(world[i].y * .5f + offsetY, 0.0f, static_cast<float>(height)) };
     ctx.lightingRenderer.drawSurface(earth, fog, world, paper_mesh_destination_, uv, paper_mesh_indices_, true);
 }
 
@@ -515,20 +617,7 @@ void BattleScenePaperRenderer::renderPaperGroundMesh(const Camera& camera, Textu
     auto& grid = paper_ground_grid_;
     if (grid.positions.empty())
     {
-        int earthBaseW = 0;
-        int earthBaseH = 0;
-        Engine::getTextureSize(texture, earthBaseW, earthBaseH);
-        // earth_base is stored at 2:1 isometric scale; sample directly with V * 0.5 to avoid a 13824x13824 copy.
-        const float originalW = static_cast<float>(COORD_COUNT * TILE_W * 2);
-        const float originalH = static_cast<float>(COORD_COUNT * TILE_W * 2);
-        const float textureW = static_cast<float>(std::max(1, earthBaseW));
-        const float textureH = static_cast<float>(std::max(1, earthBaseH * 2));
-        const float groundSourceOffsetX = std::max(0.0f, (textureW - originalW) * 0.5f);
-        const float groundSourceOffsetY = std::max(0.0f, (textureH - originalH) * 0.5f);
-        const float minX = -groundSourceOffsetX;
-        const float minY = -groundSourceOffsetY;
-        const float maxX = textureW - groundSourceOffsetX;
-        const float maxY = textureH - groundSourceOffsetY;
+        const auto metrics = computePaperGroundMetrics(texture);
 
         auto makeGroundMeshLines = [](float minValue, float maxValue, float originalSize)
         {
@@ -585,45 +674,28 @@ void BattleScenePaperRenderer::renderPaperGroundMesh(const Camera& camera, Textu
             return uniqueLines;
         };
 
-        const auto meshXLines = makeGroundMeshLines(minX, maxX, originalW);
-        const auto meshYLines = makeGroundMeshLines(minY, maxY, originalH);
+        const auto meshXLines = makeGroundMeshLines(metrics.minX, metrics.maxX, metrics.originalW);
+        const auto meshYLines = makeGroundMeshLines(metrics.minY, metrics.maxY, metrics.originalH);
         grid.stride = static_cast<int>(meshXLines.size());
-        const float groundEdgeFadeDistance = static_cast<float>(TILE_W) * PAPER_GROUND_EDGE_FADE_TILE_COUNT;
-        grid.horizonFadeStart = std::max(groundEdgeFadeDistance, originalW * PAPER_GROUND_HORIZON_FADE_START_RATIO);
-        grid.horizonFadeEnd = std::max(grid.horizonFadeStart + groundEdgeFadeDistance, originalW * PAPER_GROUND_HORIZON_FADE_END_RATIO);
-        const float groundCenterX = textureW * 0.5f;
-        const float groundCenterY = textureH * 0.5f;
-        const float groundRadialBase = std::min(textureW, textureH);
-        const float groundRadialFadeStart = groundRadialBase * PAPER_GROUND_RADIAL_FADE_START_RATIO;
-        const float groundRadialFadeEnd = groundRadialBase * PAPER_GROUND_RADIAL_FADE_END_RATIO;
+        grid.horizonFadeStart = metrics.horizonFadeStart;
+        grid.horizonFadeEnd = metrics.horizonFadeEnd;
 
         const auto vertexCount = meshXLines.size() * meshYLines.size();
         grid.positions.reserve(vertexCount);
         grid.uv.reserve(vertexCount);
         grid.alpha.reserve(vertexCount);
 
-        const float invEarthW = 1.0f / std::max(1.0f, static_cast<float>(earthBaseW));
-        const float invEarthH = 1.0f / std::max(1.0f, static_cast<float>(earthBaseH));
+        const float invEarthW = 1.0f / std::max(1.0f, static_cast<float>(metrics.earthBaseW));
+        const float invEarthH = 1.0f / std::max(1.0f, static_cast<float>(metrics.earthBaseH));
         for (float sourceY : meshYLines)
         {
             for (float sourceX : meshXLines)
             {
-                const float clampedSourceX = std::clamp(sourceX + groundSourceOffsetX, 0.0f, textureW);
-                const float clampedSourceY = std::clamp(sourceY + groundSourceOffsetY, 0.0f, textureH);
-                const float distanceToEdge = std::min(
-                    std::min(clampedSourceX, textureW - clampedSourceX),
-                    std::min(clampedSourceY, textureH - clampedSourceY));
-                const float edgeFade = smoothStep(0.0f, groundEdgeFadeDistance, distanceToEdge);
-                float alpha = PAPER_GROUND_EDGE_MIN_ALPHA + (255.0f - PAPER_GROUND_EDGE_MIN_ALPHA) * edgeFade;
-                const float centerDx = clampedSourceX - groundCenterX;
-                const float centerDy = clampedSourceY - groundCenterY;
-                const float centerDistance = std::sqrt(centerDx * centerDx + centerDy * centerDy);
-                const float radialFade = 1.0f - smoothStep(groundRadialFadeStart, groundRadialFadeEnd, centerDistance);
-                alpha = std::min(alpha, 255.0f * radialFade);
-
+                const float clampedSourceX = std::clamp(sourceX + metrics.sourceOffsetX, 0.0f, metrics.textureW);
+                const float clampedSourceY = std::clamp(sourceY + metrics.sourceOffsetY, 0.0f, metrics.textureH);
                 grid.positions.push_back({sourceX, sourceY, 0});
                 grid.uv.push_back({clampedSourceX * invEarthW, clampedSourceY * 0.5f * invEarthH});
-                grid.alpha.push_back(std::clamp(alpha, 0.0f, 255.0f) / 255.0f);
+                grid.alpha.push_back(metrics.surfaceOpacity(sourceX, sourceY));
             }
         }
     }
@@ -1260,7 +1332,7 @@ void BattleScenePaperRenderer::draw(const Context& ctx, std::pmr::memory_resourc
 
     paper_shadow_casters_.clear();
     auto appendPaperCaster = [&](TextureWarpper* tex, Pointf anchor, float scale, float opacity,
-        std::optional<int> phase, float contactRadius) {
+        std::optional<int> phase, float contactRadius, float contactOpacity, bool clampRootToGround) {
         if (!tex || opacity <= 0.0f) return;
         tex->load();
         const int frameIdx = phase
@@ -1271,7 +1343,10 @@ void BattleScenePaperRenderer::draw(const Context& ctx, std::pmr::memory_resourc
         const Rect src = tex->sourceRect(frameIdx);
         const float scaledW = static_cast<float>(tex->w) * scale;
         const float scaledH = static_cast<float>(tex->h) * scale;
-        const float top = BattleSceneRenderMath::groundedSilhouetteTop(static_cast<float>(tex->dy), scale, tex->alphaBounds());
+        const auto bounds = tex->alphaBounds();
+        const float contentW = bounds ? static_cast<float>(bounds->w) * scale : scaledW;
+        const float contentH = bounds ? static_cast<float>(bounds->h) * scale : scaledH;
+        const float top = BattleSceneRenderMath::groundedSilhouetteTop(static_cast<float>(tex->dy), scale, bounds);
         paper_shadow_casters_.push_back({
             .texture = rawTex,
             .srcRect = SDL_Rect{ src.x, src.y, src.w, src.h },
@@ -1283,6 +1358,10 @@ void BattleScenePaperRenderer::draw(const Context& ctx, std::pmr::memory_resourc
             .bottom = top - scaledH,
             .opacity = opacity,
             .contactRadius = contactRadius,
+            .contentW = contentW,
+            .contentH = contentH,
+            .contactOpacity = contactOpacity,
+            .clampRootToGround = clampRootToGround,
         });
     };
     for (const auto& sprite : paper_static_sprites_)
@@ -1293,13 +1372,15 @@ void BattleScenePaperRenderer::draw(const Context& ctx, std::pmr::memory_resourc
             sprite.anchor,
             sprite.spriteScale,
             static_cast<float>(sprite.alpha) / 255.0f,
-            sprite.animationPhase, 0.0f);
+            sprite.animationPhase, 0.0f, 0.0f, true);
     }
     for (const auto& actor : preparedActors)
     {
         if (!actor.castsShadow) continue;
+        const float altScale = std::max(0.55f, 1.0f - actor.position.z / 160.0f);
+        const float altAlpha = std::max(0.35f, 1.0f - actor.position.z / 140.0f);
         appendPaperCaster(actor.tex, actor.position, 1.0f, 1.0f, std::nullopt,
-            actor.position.z == 0.0f ? 13.0f : 0.0f);
+            15.0f * altScale, 0.22f * altAlpha, false);
     }
     ctx.atmosphere.updateCastShadows(
         &ctx.battleMap.biomeKitPlan(), cameraCell, ctx.viewWidthRegion + 8, ctx.viewSumRegion + 8,
@@ -1656,7 +1737,7 @@ void BattleScenePaperRenderer::draw(const Context& ctx, std::pmr::memory_resourc
     for (const auto index : paper_sprite_order_)
     {
         auto& sprite = sprites[index];
-        if (fogActive && sprite.unitId < 0 && !sprite.faceCamera)
+        if (fogActive && !sprite.isRoleSprite && sprite.unitId < 0 && !sprite.faceCamera)
             sprite.color = fog.spriteLight(sprite.sortAnchor, sprite.color);
         renderPaperTexture(sprite, index);
     }

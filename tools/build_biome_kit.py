@@ -184,25 +184,39 @@ def chroma_key_magenta(
     return out
 
 
-def make_seamless_wrap(tex: np.ndarray, blend_frac: float = 0.08) -> np.ndarray:
+def make_seamless_wrap(tex: np.ndarray, blend_frac: float = 0.14) -> np.ndarray:
+    """Force C1-continuous wrap-around tiling across both axes with zero edge step."""
     h, w = tex.shape[:2]
-    bw = max(4, int(w * blend_frac))
-    bh = max(4, int(h * blend_frac))
-    shifted = np.roll(np.roll(tex, h // 2, axis=0), w // 2, axis=1)
-    out = shifted.copy()
-    if np.abs(tex[:, 0] - tex[:, -1]).mean() > 12.0:
-        xs = np.arange(w // 2 - bw, w // 2 + bw)
-        t = (xs - (w // 2 - bw)) / float(2 * bw - 1)
-        for i, x in enumerate(xs):
-            w_b = 0.5 * (1.0 - np.cos(np.pi * (1.0 - abs(2.0 * t[i] - 1.0)))) * 0.45
-            out[:, x] = out[:, x] * (1.0 - w_b) + tex[:, x] * w_b
-    if np.abs(tex[0, :] - tex[-1, :]).mean() > 12.0:
-        ys = np.arange(h // 2 - bh, h // 2 + bh)
-        ty = (ys - (h // 2 - bh)) / float(2 * bh - 1)
-        for i, y in enumerate(ys):
-            w_b = 0.5 * (1.0 - np.cos(np.pi * (1.0 - abs(2.0 * ty[i] - 1.0)))) * 0.45
-            out[y, :] = out[y, :] * (1.0 - w_b) + tex[y, :] * w_b
-    return np.roll(np.roll(out, -(h // 2), axis=0), -(w // 2), axis=1)
+    # Remove any broad left-to-right or top-to-bottom linear lighting ramp so opposite edges
+    # share the same average brightness and hue before crossfading.
+    arr = tex.astype(np.float32, copy=True)
+    col_mean = arr.mean(axis=0)  # (w, 3)
+    row_mean = arr.mean(axis=1)  # (h, 3)
+    x_norm = np.linspace(-0.5, 0.5, w, dtype=np.float32)[:, None]
+    y_norm = np.linspace(-0.5, 0.5, h, dtype=np.float32)[:, None]
+    x_slope = (col_mean[-max(4, w // 16):].mean(axis=0) - col_mean[:max(4, w // 16)].mean(axis=0))
+    y_slope = (row_mean[-max(4, h // 16):].mean(axis=0) - row_mean[:max(4, h // 16)].mean(axis=0))
+    arr = np.clip(arr - x_norm[None, :, :] * x_slope[None, None, :] - y_norm[:, None, :] * y_slope[None, None, :], 0.0, 255.0)
+
+    bw = max(6, int(w * blend_frac))
+    bh = max(6, int(h * blend_frac))
+    # Horizontal seamless pass: roll seam to x = w // 2 and blend smoothly to 1.0 at the seam.
+    shifted_x = np.roll(arr, w // 2, axis=1)
+    out = shifted_x.copy()
+    xs = np.arange(w // 2 - bw, w // 2 + bw)
+    tx = (xs - (w // 2 - bw)) / float(max(1, 2 * bw - 1))
+    wx = 0.5 * (1.0 - np.cos(np.pi * (1.0 - np.abs(2.0 * tx - 1.0))))
+    out[:, xs] = out[:, xs] * (1.0 - wx[None, :, None]) + arr[:, xs] * wx[None, :, None]
+    out = np.roll(out, -(w // 2), axis=1)
+
+    # Vertical seamless pass: roll seam to y = h // 2 and blend smoothly to 1.0 at the seam.
+    shifted_y = np.roll(out, h // 2, axis=0)
+    out_y = shifted_y.copy()
+    ys = np.arange(h // 2 - bh, h // 2 + bh)
+    ty = (ys - (h // 2 - bh)) / float(max(1, 2 * bh - 1))
+    wy = 0.5 * (1.0 - np.cos(np.pi * (1.0 - np.abs(2.0 * ty - 1.0))))
+    out_y[ys, :] = out_y[ys, :] * (1.0 - wy[:, None, None]) + out[ys, :] * wy[:, None, None]
+    return np.roll(out_y, -(h // 2), axis=0)
 
 
 def grade_ground_rgb(arr: np.ndarray, brightness: float = 1.0, contrast: float = 1.0) -> np.ndarray:
@@ -221,14 +235,11 @@ def make_seamless_ground_tiles(
     tex_repeat: float = 1.0,
     brightness: float = 1.0,
     contrast: float = 1.0,
-    match_blob_wrap: bool = False,
 ) -> dict[tuple[int, int], tuple[Image.Image, tuple[int, int]]]:
     raw = grade_ground_rgb(np.asarray(Image.open(src_path).convert("RGB"), dtype=np.float32), brightness, contrast)
-    if match_blob_wrap:
-        hr, wr = raw.shape[:2]
-        tex = make_seamless_wrap(raw[: hr // 4 + 32, : wr // 4 + 32])
-    else:
-        tex = make_seamless_wrap(raw)
+    # Always sample the full seamlessly-wrapped source across the 4x4 periodic grid so organic
+    # dirt/loam/grass terrains never show 1-tile seam grids or degenerate macro-wave lattices.
+    tex = make_seamless_wrap(raw)
     w_img, h_img = tile_w * 2, tile_h * 2
     yy, xx = np.mgrid[0:h_img, 0:w_img].astype(np.float32)
     dx = (xx + 0.5 - tile_w) / float(tile_w)
@@ -237,18 +248,11 @@ def make_seamless_ground_tiles(
     fy = 0.5 * (dy - dx) + 0.5
     inside = (np.abs(dx) + np.abs(dy)) <= 1.035
     tiles: dict[tuple[int, int], tuple[Image.Image, tuple[int, int]]] = {}
-    tau = 2.0 * np.pi
     for ty in range(period):
         for tx in range(period):
-            if match_blob_wrap:
-                u4 = (tx + fx) / float(period)
-                v4 = (ty + fy) / float(period)
-                macro = 1.0 + 0.035 * np.sin(tau * u4 + 0.4) * np.cos(tau * v4 - 0.3) + 0.025 * np.cos(tau * (u4 + v4))
-                rgb = sample_bilinear_wrap(tex, fx, fy) * macro[..., None]
-            else:
-                u = ((tx + fx) / float(period)) * tex_repeat
-                v = ((ty + fy) / float(period)) * tex_repeat
-                rgb = sample_bilinear_wrap(tex, u, v)
+            u = ((tx + fx) / float(period)) * tex_repeat
+            v = ((ty + fy) / float(period)) * tex_repeat
+            rgb = sample_bilinear_wrap(tex, u, v)
             rgba = np.zeros((h_img, w_img, 4), dtype=np.uint8)
             rgba[:, :, :3] = np.clip(np.round(rgb), 0, 255).astype(np.uint8)
             rgba[:, :, 3] = np.where(inside, 255, 0).astype(np.uint8)
@@ -370,11 +374,15 @@ def make_soil_blob_transitions(
     grass_full = grade_ground_rgb(
         np.asarray(Image.open(grass_path).convert("RGB"), dtype=np.float32), grass_brightness, grass_contrast
     )
-    # Match exact 1-tile texel scale (1024 / 4 = 256px) and enforce 1-periodicity across opposite edges.
+    # Match exact 1-tile texel scale (1024 / 4 = 256px), enforce C1 1-periodicity, and match mean tone to the wrapped 4x4 ground.
+    earth_wrapped = make_seamless_wrap(earth_full)
+    grass_wrapped = make_seamless_wrap(grass_full)
     he, we = earth_full.shape[:2]
     hg, wg = grass_full.shape[:2]
-    earth_tile_tex = make_seamless_wrap(earth_full[: he // 4 + 32, : we // 4 + 32])
-    grass_tile_tex = make_seamless_wrap(grass_full[: hg // 4 + 32, : wg // 4 + 32])
+    earth_crop = make_seamless_wrap(earth_full[: he // 4 + 32, : we // 4 + 32])
+    grass_crop = make_seamless_wrap(grass_full[: hg // 4 + 32, : wg // 4 + 32])
+    earth_tile_tex = np.clip(earth_crop + (earth_wrapped.mean(axis=(0, 1)) - earth_crop.mean(axis=(0, 1))), 0.0, 255.0)
+    grass_tile_tex = np.clip(grass_crop + (grass_wrapped.mean(axis=(0, 1)) - grass_crop.mean(axis=(0, 1))), 0.0, 255.0)
 
     w_img, h_img = tile_w * 2, tile_h * 2
     yy, xx = np.mgrid[0:h_img, 0:w_img].astype(np.float32)
@@ -387,13 +395,21 @@ def make_soil_blob_transitions(
     earth_rgb = sample_bilinear_wrap(earth_tile_tex, fx, fy)
     grass_rgb = sample_bilinear_wrap(grass_tile_tex, fx, fy)
 
-    # Height maps from real texture micro-detail (crisp sunlit grass blades vs warm packed-earth pebbles/grain).
+    # High-pass local micro-detail height maps so organic blade edges never bias visible transition pixels brighter than base tiles.
+    def local_highpass(field_2d: np.ndarray, radius: int = 4) -> np.ndarray:
+        acc = np.zeros_like(field_2d)
+        count = 0
+        for oy in range(-radius, radius + 1, 2):
+            for ox in range(-radius, radius + 1, 2):
+                acc += np.roll(np.roll(field_2d, oy, axis=0), ox, axis=1)
+                count += 1
+        hp = field_2d - acc / float(count)
+        return np.clip(hp / max(1e-4, hp.std()), -1.8, 1.8)
+
     g_blade = (grass_rgb[:, :, 1] - 0.5 * (grass_rgb[:, :, 0] + grass_rgb[:, :, 2])) + 0.45 * grass_rgb.mean(axis=2)
-    h_grass = (g_blade - g_blade.mean()) / max(1e-4, g_blade.std())
-    h_grass = np.clip(h_grass * 0.55, -1.0, 1.0)
+    h_grass = local_highpass(g_blade) * 0.45
     e_lum = earth_rgb.mean(axis=2)
-    h_earth = (e_lum - e_lum.mean()) / max(1e-4, e_lum.std())
-    h_earth = np.clip(h_earth * 0.45, -1.0, 1.0)
+    h_earth = local_highpass(e_lum) * 0.35
 
     # Strictly 1-periodic multi-octave organic boundary warp (identical at fx=0/1 and fy=0/1).
     tau = 2.0 * np.pi
@@ -447,8 +463,8 @@ def make_soil_blob_transitions(
                 b_field = b_field + amp * np.sin(np.pi * v_c) * (4.0 * u_c * (1.0 - u_c) * (1.0 - u_c))
 
         # Crisp blade-driven transition using identical symmetric blend on both sides so shared edges match cleanly.
-        field = b_field + n_per + 0.130 * (h_earth - h_grass)
-        width = 0.085
+        field = b_field + n_per + 0.115 * (h_earth - h_grass)
+        width = 0.105
         t_earth = np.clip((field - (0.50 - width)) / (2.0 * width), 0.0, 1.0)
         a_earth = t_earth * t_earth * (3.0 - 2.0 * t_earth)
         if overlay_is_earth:
@@ -1623,14 +1639,14 @@ def build_shared_nature_pack(spec: dict, scale: int, quality: int) -> None:
     tile_h = LOGICAL_TILE_H * scale
     sprites: dict[int, tuple[Image.Image, tuple[int, int]]] = {}
 
-    # 0..15: Semi-realistic HD sunlit meadow grass (4x4 periodic, matched to 1-tile blob wrap)
+    # 0..15: Semi-realistic HD sunlit meadow grass (4x4 periodic)
     for (tx, ty), item in make_seamless_ground_tiles(
-        src["ground_grass"], tile_w, tile_h, 4, 1.0, brightness=1.0, contrast=1.0, match_blob_wrap=True
+        src["ground_grass"], tile_w, tile_h, 4, 1.0, brightness=1.0, contrast=1.0
     ).items():
         sprites[tx + ty * 4] = item
-    # 16..31: Semi-realistic HD sunlit compacted courtyard earth (4x4 periodic, matched to 1-tile blob wrap)
+    # 16..31: Semi-realistic HD sunlit compacted courtyard earth (4x4 periodic)
     for (tx, ty), item in make_seamless_ground_tiles(
-        src["ground_dirt"], tile_w, tile_h, 4, 1.0, brightness=0.96, contrast=1.06, match_blob_wrap=True
+        src["ground_dirt"], tile_w, tile_h, 4, 1.0, brightness=0.96, contrast=1.06
     ).items():
         sprites[16 + tx + ty * 4] = item
     # 80..159: 8-neighbor crisp blade-edge dirt-on-grass transitions; 160..163: parity-1 straight S-curve variants
@@ -2235,9 +2251,9 @@ def build_mountain_sect_pack(spec: dict, scale: int, quality: int) -> None:
     tile_h = LOGICAL_TILE_H * scale
     sprites: dict[int, tuple[Image.Image, tuple[int, int]]] = {}
 
-    # 0..15: Damp mountain chestnut loam (4x4 periodic, matched to 1-tile blob wrap & grass)
+    # 0..15: Damp mountain chestnut loam (4x4 periodic)
     for (tx, ty), item in make_seamless_ground_tiles(
-        src["ground_loam"], tile_w, tile_h, 4, 1.0, brightness=1.22, contrast=1.06, match_blob_wrap=True
+        src["ground_loam"], tile_w, tile_h, 4, 1.0, brightness=1.22, contrast=1.06
     ).items():
         sprites[tx + ty * 4] = item
     # 120..199: 8-neighbor crisp blade-edge loam-on-grass transitions; 200..203: parity-1 straight S-curve variants
@@ -2341,12 +2357,53 @@ def build_mountain_sect_pack(spec: dict, scale: int, quality: int) -> None:
     hs, ws = raw_su.shape[:2]
     hs2, ws2 = hs // 2, ws // 2
     go_tbl = crop_scale_shadow(su_std[0:hs2, 0:ws2], int(round(74 * scale)), 0.70, int(36 * scale), int(18 * scale), scale)
-    # Center the uncut Go table at (-470, 784) between its surrounding stools so Su Xinghe's reaching hand rests right over the board rim.
-    sprites[378] = (go_tbl[0], (go_tbl[1][0] - 32 * scale, go_tbl[1][1] + 6 * scale))
+    # Place the Go table cleanly on (hx-1, hy+1) shifted slightly toward the center between stools without crowding (hx+1, hy).
+    sprites[378] = (go_tbl[0], (go_tbl[1][0] - 20 * scale, go_tbl[1][1] + 6 * scale))
     sprites[379] = crop_scale_shadow(su_std[0:hs2, ws2:ws], int(round(36 * scale)), 0.80, int(14 * scale), int(7 * scale), scale)
-    su_npc = crop_scale_shadow(su_std[hs2:hs, 0:ws2], int(round(84 * scale)), 0.84, int(18 * scale), int(9 * scale), scale)
-    # Seat Su Xinghe beside the Go table rim (+18 logical px right, -6 up) so his body stays clear of the table while his stone hand hovers over the board.
-    sprites[380] = (su_npc[0], (su_npc[1][0] - 18 * scale, su_npc[1][1] + 6 * scale))
+
+    # Boost Su Xinghe's value contrast, saturation, and silhouette crispness so he reads cleanly against
+    # the biome ground alongside the main character, and keep him centered on his own tile (hx, hy)
+    # so the player standing on adjacent (hx+1, hy) never overlaps him.
+    su_cell = su_std[hs2:hs, 0:ws2].astype(np.float32)
+    su_opaque = su_cell[:, :, 3] > 20
+    if np.any(su_opaque):
+        rgb = su_cell[su_opaque, :3]
+        luma = 0.299 * rgb[:, 0] + 0.587 * rgb[:, 1] + 0.114 * rgb[:, 2]
+        # Expand tonal range (rich dark folds + luminous silver hair/highlights) and lift muted sage saturation.
+        mean_l = float(np.median(luma))
+        rgb = mean_l + (rgb - mean_l) * 1.48 - 10.0
+        luma2 = (0.299 * rgb[:, 0] + 0.587 * rgb[:, 1] + 0.114 * rgb[:, 2])[:, None]
+        rgb = luma2 + (rgb - luma2) * 1.55
+        su_cell[su_opaque, :3] = np.clip(rgb, 0.0, 255.0)
+    su_u8 = np.clip(np.round(su_cell), 0, 255).astype(np.uint8)
+    su_img, su_anchor = crop_scale_shadow(su_u8, int(round(104 * scale)), 0.86, int(22 * scale), int(11 * scale), scale)
+    # Add a crisp 1-logical-px dark ink silhouette rim around the figure (excluding the soft ground shadow).
+    su_arr = np.asarray(su_img, dtype=np.uint8).copy()
+    fig_mask = su_arr[:, :, 3] >= 160
+    h_su, w_su = fig_mask.shape
+    dilated = fig_mask.copy()
+    rim_r = max(1, scale)
+    for dy_r in range(-rim_r, rim_r + 1):
+        for dx_r in range(-rim_r, rim_r + 1):
+            if dx_r * dx_r + dy_r * dy_r > rim_r * rim_r + 1:
+                continue
+            src_y0 = max(0, -dy_r)
+            src_y1 = h_su - max(0, dy_r)
+            src_x0 = max(0, -dx_r)
+            src_x1 = w_su - max(0, dx_r)
+            dst_y0 = max(0, dy_r)
+            dst_y1 = h_su - max(0, -dy_r)
+            dst_x0 = max(0, dx_r)
+            dst_x1 = w_su - max(0, -dx_r)
+            dilated[dst_y0:dst_y1, dst_x0:dst_x1] |= fig_mask[src_y0:src_y1, src_x0:src_x1]
+    rim = dilated & (~fig_mask)
+    if np.any(rim):
+        rim_alpha = np.maximum(su_arr[rim, 3], 215)
+        su_arr[rim, 0] = 22
+        su_arr[rim, 1] = 20
+        su_arr[rim, 2] = 18
+        su_arr[rim, 3] = rim_alpha
+    sprites[380] = (Image.fromarray(su_arr, "RGBA"), (su_anchor[0] + 4 * scale, su_anchor[1] + 4 * scale))
     sprites[381] = crop_scale_shadow(su_grn[hs2:hs, ws2:ws], int(round(46 * scale)), 0.90, int(10 * scale), int(5 * scale), scale)
 
     # 384..389: Arena landmark props (Shaolin bronze cauldron, golden autumn ginkgo, PvP war banner, martial training dummy)
@@ -2589,9 +2646,9 @@ def build_riverside_pack(spec: dict, scale: int, quality: int) -> None:
         sprites[16 + periodic] = ford[tx, ty]
 
     # Match the existing ground materials across tile boundaries.
-    grass = make_seamless_ground_tiles(src["bank_grass"], tile_w, tile_h, match_blob_wrap=True)
+    grass = make_seamless_ground_tiles(src["bank_grass"], tile_w, tile_h)
     dirt = make_seamless_ground_tiles(
-        src["bank_earth"], tile_w, tile_h, brightness=0.96, contrast=1.06, match_blob_wrap=True,
+        src["bank_earth"], tile_w, tile_h, brightness=0.96, contrast=1.06,
     )
     wood = make_seamless_ground_tiles(src["bridge_wood"], tile_w, tile_h)
     materials = {"G": grass, "D": dirt, "W": river, "F": ford, "B": wood}
@@ -2780,9 +2837,9 @@ def build_chess_hubs_pack(spec: dict, scale: int, quality: int) -> None:
     tile_w = LOGICAL_TILE_W * scale
     tile_h = LOGICAL_TILE_H * scale
     river = make_seamless_ground_tiles(src["water"], tile_w, tile_h)
-    grass = make_seamless_ground_tiles(src["bank_grass"], tile_w, tile_h, match_blob_wrap=True)
+    grass = make_seamless_ground_tiles(src["bank_grass"], tile_w, tile_h)
     dirt = make_seamless_ground_tiles(
-        src["bank_earth"], tile_w, tile_h, brightness=0.96, contrast=1.06, match_blob_wrap=True,
+        src["bank_earth"], tile_w, tile_h, brightness=0.96, contrast=1.06,
     )
     py, px = np.mgrid[0:tile_h * 2, 0:tile_w * 2].astype(np.float32)
     dx = (px + 0.5 - tile_w) / tile_w

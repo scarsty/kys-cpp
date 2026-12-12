@@ -235,9 +235,7 @@ std::vector<ChessTermMark> drawChessTermLine(const PanelTextPhysicalLine& line, 
         const auto accent = topicColor(term.topic);
         drawRun(text.substr(term.start, term.end - term.start), accent);
         const int bottom = y + line.fontSize;
-        const Color underline{accent.r, accent.g, accent.b, 115};
-        for (int dot = start + 1; dot < left - 2; dot += 5)
-            renderer->drawLine(underline, {float(dot), float(bottom)}, {float(dot + 2), float(bottom)});
+        drawClickableUnderline(start, bottom, left - start, accent);
         marks.push_back({term.topic, {start, y, left - start, line.fontSize + 1},
             static_cast<int>(line.sourceRow), static_cast<int>(line.sourceOffset + term.start)});
         cursor = term.end;

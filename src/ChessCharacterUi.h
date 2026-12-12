@@ -114,45 +114,63 @@ inline void drawChessCharacterStats(const ChessCharacterPresentation& character,
 }
 
 // Summary and full views share item IDs, icons, values, and semantic colors; each container paginates full effects.
-inline UiRect drawChessCharacterEntry(const ChessCharacterEntry& entry, UiRect frame, int size, bool stacked = false)
+inline UiRect drawChessCharacterEntry(const ChessCharacterEntry& entry, UiRect frame, int size,
+    bool stacked = false, int secondLineRightReserve = 0)
 {
     using namespace ChessUiStyle;
+    const bool hasArt = !entry.imageGroup.empty();
     const int art = std::min(frame.h - 8, size + 12);
     int x = frame.x + 4;
-    if (!entry.imageGroup.empty() || entry.ultimate)
+    int titleX = x;
+    if (hasArt)
     {
-        asset(entry.ultimate ? "chess-preparation" : entry.imageGroup,
-            entry.ultimate ? iconId(Icon::Ultimate) : entry.imageId,
-            { x, frame.y + 4, art, art }, false, entry.ultimate ? std::optional{gold} : std::nullopt);
+        asset(entry.imageGroup, entry.imageId, { x, frame.y + 4, art, art }, false, std::nullopt);
         x += art + 8;
+        titleX = x;
+    }
+    else if (entry.ultimate)
+    {
+        // Compact inline ultimate emblem beside the title so long names and the stacked stats row keep full width.
+        const int ultIcon = std::min(18, size);
+        asset("chess-preparation", iconId(Icon::Ultimate),
+            { titleX, frame.y + 6 + (size - ultIcon) / 2, ultIcon, ultIcon }, false, gold);
+        titleX += ultIcon + 5;
     }
     const auto color = entry.ultimate ? gold : entry.active ? positive :
                                                               ink;
     const auto title = entry.title;
     const auto& value = entry.value;
     const int valueSize = entry.imageGroup == "chess-synergies" ? size + 2 : size - 2;
-    const int formIconSize = size;
+    const int formIconSize = stacked ? 18 : size;
     const int formIconSpace = formIconSize + 4;
     const std::string formText = entry.attackForm
         ? std::string(chessAttackFormLabel(*entry.attackForm))
         : std::string{};
-    const int styleWidth = entry.attackForm ? formIconSpace + displayTextAdvance(formText, valueSize) + 8 : 0;
+    const int formTextWidth = entry.attackForm ? displayTextAdvance(formText, valueSize) : 0;
+    const int styleWidth = entry.attackForm ? formIconSpace + formTextWidth + 8 : 0;
     const int valueWidth = Font::getTextDrawSize(value) * valueSize / 2 + 12 + styleWidth;
-    label(title, size, x, frame.y + 6, color,
-        frame.x + frame.w - x - (stacked ? 8 : valueWidth));
+    label(title, size, titleX, frame.y + 6, color,
+        std::max(0, frame.x + frame.w - titleX - (stacked ? 4 : valueWidth)));
     const int valueX = stacked ? x : frame.x + frame.w - valueWidth;
     const int valueY = frame.y + (stacked ? size + 12 : 6);
     if (entry.attackForm)
     {
         asset("chess-preparation", iconId(attackFormIcon(*entry.attackForm)),
-            {valueX, valueY - 1, formIconSize, formIconSize}, false, stacked ? context : ink);
+            {valueX, valueY, formIconSize, formIconSize}, false, stacked ? context : ink);
         label(formText, valueSize, valueX + formIconSpace, valueY,
-            stacked ? context : muted, styleWidth - formIconSpace);
+            stacked ? context : muted, std::max(0, styleWidth - formIconSpace));
+        if (stacked && formTextWidth > 0)
+        {
+            drawClickableUnderline(valueX + formIconSpace, valueY + valueSize, formTextWidth, context);
+        }
     }
+    const int availableValueWidth = stacked
+        ? std::max(0, frame.x + frame.w - valueX - styleWidth - secondLineRightReserve)
+        : std::max(0, valueWidth - styleWidth);
     label(value, valueSize, valueX + styleWidth, valueY,
         entry.imageGroup == "chess-synergies" && entry.active ? positive : muted,
-        (stacked ? frame.x + frame.w - x : valueWidth) - styleWidth);
-    return {valueX, valueY - 4, styleWidth, formIconSize + 8};
+        availableValueWidth);
+    return {valueX, valueY - 3, styleWidth, formIconSize + 6};
 }
 
 inline void drawChessCharacterSynergyIcon(const ChessCharacterEntry& entry, UiRect frame)
@@ -427,8 +445,13 @@ inline ChessInspectorContent composeChessCharacterInspector(const ChessCharacter
                             .entryStep = 1,
                             .tooltip = std::string("下一項") + names[state.section] });
                     }
-                    const auto formTag = drawChessCharacterEntry(selected,
-                        { x + navWidth + 4, heading.y, width - navWidth * 2 - 8, heading.h }, 20, true);
+                    const std::string speedText = selected.attackSpeed
+                        ? std::format("{:.2f}攻擊/s", *selected.attackSpeed)
+                        : std::string{};
+                    const int speedTextWidth = speedText.empty() ? 0 : displayTextAdvance(speedText, Type::metadata);
+                    const int speedWidth = speedText.empty() ? 0 : speedTextWidth + 10;
+                    const UiRect entryFrame{ x + navWidth + 4, heading.y, width - navWidth * 2 - 8, heading.h };
+                    const auto formTag = drawChessCharacterEntry(selected, entryFrame, 20, true, speedWidth + 4);
                     if (selected.attackForm)
                     {
                         assert(selected.attackReachPixels);
@@ -463,11 +486,17 @@ inline ChessInspectorContent composeChessCharacterInspector(const ChessCharacter
                     }
                     if (selected.attackSpeed)
                     {
-                        const auto speed = std::format("攻速 {:.2f}/秒", *selected.attackSpeed);
-                        const int speedWidth = displayTextAdvance(speed, Type::metadata) + 12;
-                        const UiRect speedFrame{ x + width - navWidth - speedWidth - 4, heading.y + 30, speedWidth, 26 };
-                        content.controls.push_back({.frame = speedFrame, .label = speed, .infoIndex = 100,
-                            .infoCard = ChessInfoCardContent{.title = speed, .rows = selected.attackSpeedDetails}});
+                        const UiRect speedFrame{ entryFrame.x + entryFrame.w - speedWidth, heading.y + 30, speedWidth, 24 };
+                        content.controls.push_back({.frame = speedFrame, .infoIndex = 100,
+                            .infoCard = ChessInfoCardContent{
+                                .title = std::format("攻速 {}", speedText),
+                                .rows = selected.attackSpeedDetails,
+                            }});
+                        auto speedRecording = UIRenderer::getInstance()->record(content.controls.back().drawing);
+                        const int textX = speedFrame.x + 5;
+                        const int textY = speedFrame.y + 3;
+                        label(speedText, Type::metadata, textX, textY, context, speedTextWidth + 2);
+                        drawClickableUnderline(textX, textY + Type::metadata, speedTextWidth, context);
                     }
                     const auto layout = layoutPanelText(selected.details, body.w - 8, textSize, glossary);
                     const auto pages = paginatePanelText(layout, body.h);

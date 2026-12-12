@@ -234,7 +234,37 @@ private:
         if (!isInputOwner()) return;
         auto& pointer = PointerInput::instance();
         if (usesKeyboardFocus() || pointer.hasMouseHover())
-            drawChessTermPreview(detailTargets_, hoverTarget(pointer.logicalPointerUiPosition()));
+        {
+            const auto* target = hoverTarget(pointer.logicalPointerUiPosition());
+            if (drawChessTermPreview(detailTargets_, target)) return;
+            // When another target is pinned, hovering a synergy chip still shows its active bonus tooltip.
+            if (pinned_ && pointer.hasMouseHover())
+            {
+                const auto pos = pointer.logicalPointerUiPosition();
+                for (int side = 0; side < 2; ++side)
+                {
+                    const auto& combos = synergies(side);
+                    const int start = synergyPage_[side] * Layout::synergiesPerPage;
+                    for (int i = 0; i < Layout::synergiesPerPage && start + i < static_cast<int>(combos.size()); ++i)
+                    {
+                        const auto rect = Layout::synergy(side, i, rowCount_);
+                        if (!rect.contains(pos)) continue;
+                        const auto& combo = combos[start + i];
+                        const auto& threshold = combo.thresholds[combo.activeThresholdIndex];
+                        const auto& definition = comboDefinition(combo.comboId).thresholds[combo.activeThresholdIndex];
+                        auto rows = effectRows(describeGameplayEffectsAndManagementRules(
+                            definition.effects, definition.managementRules, EffectDescriptionStyle::Compact));
+                        rows.insert(rows.begin(), {
+                            .text = std::format("{} · {}點 · {}（點擊查看）",
+                                side == 0 ? "我方" : "敵方", threshold.requiredCount, threshold.name),
+                            .spacingAfter = 4, .tone = PanelTextTone::Heading,
+                        });
+                        drawChessInfoPreview(ChessInfoCardContent{ .title = combo.name, .rows = std::move(rows) }, rect);
+                        return;
+                    }
+                }
+            }
+        }
     }
 
     bool onNavigate(UiNavigation navigation) override
@@ -498,6 +528,12 @@ private:
                 const auto rect = Layout::equipment(side, i, slot);
                 if (item >= 0)
                 {
+                    const bool eqSelected = selected_ && selected_->kind == Kind::Equipment
+                        && selected_->side == side && selected_->index == i && selected_->slot == slot;
+                    if (eqSelected || rect.contains(pointer))
+                    {
+                        controlSurface(rect, { .hovered = rect.contains(pointer), .selected = eqSelected });
+                    }
                     if (!loadedAsset("item", item, rect)) label("◇", 16, rect.x + 4, rect.y + 2, gold, 24);
                 }
             }
@@ -509,10 +545,17 @@ private:
         {
             const auto& combo = combos[start + i];
             const auto rect = Layout::synergy(side, i, rowCount_);
-            loadedAsset("chess-synergies", comboDefinition(combo.comboId).iconId, {rect.x, rect.y, 24, 24});
+            const bool synSelected = selected_ && selected_->kind == Kind::Combo
+                && selected_->side == side && selected_->index == start + i;
+            const bool synHovered = rect.contains(pointer);
+            if (synSelected || synHovered)
+            {
+                controlSurface(rect, { .hovered = synHovered, .selected = synSelected });
+            }
+            loadedAsset("chess-synergies", comboDefinition(combo.comboId).iconId, {rect.x + 2, rect.y, 24, 24});
             const int threshold = combo.nextThresholdIndex >= 0 ? combo.nextThresholdIndex : static_cast<int>(combo.thresholds.size()) - 1;
             label(std::format("{}/{}", combo.effectiveCount, combo.thresholds[threshold].requiredCount), 15,
-                rect.x + 26, rect.y + 4, positive, 42);
+                rect.x + 28, rect.y + 4, synHovered || synSelected ? gold : positive, 40);
         }
         if (combos.empty()) label("尚無羈絆啟動", 16, x, synergyTop + 7, muted, 300);
         if (combos.size() > Layout::synergiesPerPage)
@@ -654,9 +697,9 @@ private:
 
     std::string abilityStats(const ChessAbilityMetadata& ability)
     {
-        auto stats = std::format("{} · 威力 {} · 攻速 {:.2f}/秒", chessAttackFormLabel(ability.form),
+        auto stats = std::format("{} · 威力 {} · {:.2f}攻擊/s", chessAttackFormLabel(ability.form),
             ability.powerByStar.front().power, ability.attackSpeed);
-        if (ability.dashAttackSpeed) stats += std::format(" · 衝刺 {:.2f}/秒", *ability.dashAttackSpeed);
+        if (ability.dashAttackSpeed) stats += std::format(" · 衝刺 {:.2f}攻擊/s", *ability.dashAttackSpeed);
         return stats;
     }
 
@@ -679,9 +722,11 @@ private:
             while (end > 0 && preview.lines[end - 1].sourceRow == row) --end;
         }
         const std::string detail = end < preview.lines.size() ? "更多效果 ›" : "詳情 ›";
-        const auto more = UiGeometry::takeRight(heading, displayTextAdvance(detail, Type::metadata), 8);
+        const int detailW = displayTextAdvance(detail, Type::metadata);
+        const auto more = UiGeometry::takeRight(heading, detailW, 8);
         drawAbilityHeading(ability, heading);
         Font::getInstance()->draw(detail, Type::metadata, more.x, more.y + 2, context);
+        drawClickableUnderline(more.x, more.y + 2 + Type::metadata, detailW, context);
         for (const auto& line : std::span(preview.lines).first(end))
             Font::getInstance()->draw(line.text, line.fontSize, content.x + line.indentPixels,
                 content.y + line.y, panelTextColor(line.tone));
@@ -722,8 +767,11 @@ private:
         {
             const auto& ability = selectedUnit().abilities[*abilityIndex_];
             const auto back = abilityBackFrame();
-            drawAbilityHeading(ability, {body.x, body.y + 4, 280, 24});
-            label(abilityStats(ability), Type::metadata, body.x + 292, body.y + 6, muted, back.x - body.x - 304);
+            const std::string statsText = abilityStats(ability);
+            const int statsW = std::min(displayTextAdvance(statsText, Type::metadata) + 4, std::max(120, (back.x - body.x) / 2));
+            const int headingW = std::max(140, back.x - body.x - statsW - 20);
+            drawAbilityHeading(ability, {body.x, body.y + 4, headingW, 24});
+            label(statsText, Type::metadata, body.x + headingW + 12, body.y + 6, muted, statsW);
             abilityBack_ = addDetailControl(back, [this] { closeAbility(); });
         }
         else if (selected_->kind == Kind::Unit)
@@ -771,8 +819,8 @@ private:
         {
             if (!card) continue;
             const auto bounds = card->bounds();
-            panel(bounds.x, bounds.y, bounds.w, bounds.h);
             controlSurface(bounds, detailControlState(*card));
+            UIRenderer::getInstance()->drawRoundedRect(line, bounds.x, bounds.y, bounds.w, bounds.h, Spacing::controlCorner);
         }
         if (abilityBack_)
             controlButton(abilityBack_->bounds(), "武學總覽", 15, detailControlState(*abilityBack_), Icon::Left, ink, 16);

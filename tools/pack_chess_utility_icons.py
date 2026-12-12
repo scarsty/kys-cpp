@@ -22,6 +22,14 @@ CHARACTER_SOURCES = ROOT.parent / "asset-sources/chess-character-icons"
 HELP_SOURCE = ROOT.parent / "asset-sources/chess-help/chess-help.png"
 ULTIMATE_SOURCE = ROOT.parent / "asset-sources/chess-preparation/chess-ultimate.png"
 BOOKMARK_SOURCE = ROOT.parent / "asset-sources/chess-preparation/chess-bookmarks.png"
+PROGRESSION_TAG_SOURCE = ROOT.parent / "asset-sources/chess-ui/progression-tags/progression_tag_icons_3x2.png"
+# Map (icon_id, grid_col, grid_row): reuse existing Icon::Book (Neigong) and Icon::Ban (ForcedBan).
+PROGRESSION_TAG_CELLS = (
+    (57, 0, 0, "tag-equipment"),
+    (58, 1, 0, "tag-talent-equipment"),
+    (59, 1, 1, "tag-divine-shop"),
+    (60, 2, 1, "tag-enemy-armed"),
+)
 BATTLE_SOURCES = ROOT / "tmp/asset-sources/battle-controls"
 BATTLE_NAMES = ("play", "pause", "speed", "camera-follow", "camera-free",
                 "view-2d", "view-3d", "flag", "list", "map")
@@ -82,12 +90,13 @@ def main() -> None:
     selection.add_argument("--attack-forms-only", action="store_true", help="只更新武學形態圖示（50–54）")
     selection.add_argument("--ultimate-only", action="store_true", help="只更新絕招圖示（21）")
     selection.add_argument("--bookmarks-only", action="store_true", help="只更新收藏圖示（55–56）")
+    selection.add_argument("--progression-tags-only", action="store_true", help="只更新賽程標籤圖示（57–62）")
     parser.add_argument("--character-sources", type=Path, default=CHARACTER_SOURCES,
                         help="角色圖示來源目錄，預設使用儲存庫外的 asset-sources/chess-character-icons")
     args = parser.parse_args()
     source_only = (args.utility_only or args.ban_only or args.navigation_only or args.character_only
                    or args.battle_only or args.help_only or args.attack_forms_only or args.ultimate_only
-                   or args.bookmarks_only)
+                   or args.bookmarks_only or args.progression_tags_only)
     new_icons = {}
     if args.utility_only or not source_only:
         atlas = Image.open(ATLAS).convert("RGB")
@@ -149,6 +158,21 @@ def main() -> None:
         midpoint = alpha.width // 2
         new_icons["55.webp"] = encode_tintable_icon(alpha.crop((0, 0, midpoint, alpha.height)))
         new_icons["56.webp"] = encode_tintable_icon(alpha.crop((midpoint, 0, alpha.width, alpha.height)))
+
+    if args.progression_tags_only:
+        with Image.open(PROGRESSION_TAG_SOURCE) as atlas:
+            gray = ImageOps.grayscale(atlas.convert("RGB"))
+        cols, rows = 3, 2
+        pad_x = max(8, gray.width // (cols * 20))
+        pad_y = max(8, gray.height // (rows * 20))
+        for icon_id, col, row, name in PROGRESSION_TAG_CELLS:
+            cell = gray.crop((
+                round(col * gray.width / cols) + pad_x,
+                round(row * gray.height / rows) + pad_y,
+                round((col + 1) * gray.width / cols) - pad_x,
+                round((row + 1) * gray.height / rows) - pad_y,
+            ))
+            new_icons[f"{icon_id}.webp"] = encode_tintable_icon(cell)
 
     with zipfile.ZipFile(ARCHIVE) as source:
         existing = {entry.filename: source.read(entry) for entry in source.infolist()

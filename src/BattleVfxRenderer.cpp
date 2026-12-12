@@ -431,6 +431,87 @@ void drawBattleVfxSprite(BattleCommonVfx clip, int frame, Pointf anchor, float s
         info.scale, info.alpha, anchor, scale, angle, reveal, alpha);
 }
 
+void drawHealRisingPlusOverlay(Pointf anchor, float scale, int frame, int durationFrames, float alpha)
+{
+    if (alpha <= 0.0f || scale <= 0.0f || durationFrames <= 0) return;
+    const float t = std::clamp(static_cast<float>(frame) / static_cast<float>(std::max(1, durationFrames - 1)), 0.0f, 1.0f);
+
+    std::vector<SDL_Vertex> vertices;
+    std::vector<int> indices;
+    vertices.reserve(64);
+    indices.reserve(96);
+
+    auto pushQuad = [&](float x0, float y0, float x1, float y1, SDL_FColor c0, SDL_FColor c1) {
+        const int base = static_cast<int>(vertices.size());
+        vertices.push_back({{x0, y0}, c0, {}});
+        vertices.push_back({{x1, y0}, c0, {}});
+        vertices.push_back({{x1, y1}, c1, {}});
+        vertices.push_back({{x0, y1}, c1, {}});
+        indices.insert(indices.end(), {base, base + 1, base + 2, base, base + 2, base + 3});
+    };
+
+    // 1. Soft bottom-to-top sweeping emerald energy band rising from feet (y = 0) up to head (y = -58 * scale).
+    const float waveCenter = -6.0f - t * 52.0f;
+    const float waveEnv = std::sin(t * 3.14159265f) * alpha;
+    if (waveEnv > 0.01f)
+    {
+        const float halfW = 19.0f * scale;
+        const float topY = anchor.y + (waveCenter - 12.0f) * scale;
+        const float midY = anchor.y + waveCenter * scale;
+        const float botY = anchor.y + std::min(0.0f, waveCenter + 14.0f) * scale;
+        const SDL_FColor peak{0.42f, 0.96f, 0.58f, 0.36f * waveEnv};
+        const SDL_FColor clear{0.42f, 0.96f, 0.58f, 0.0f};
+        pushQuad(anchor.x - halfW, topY, anchor.x + halfW, midY, clear, peak);
+        pushQuad(anchor.x - halfW, midY, anchor.x + halfW, botY, peak, clear);
+    }
+
+    // 2. Staggered glowing '+' healing crosses rising cleanly bottom-to-top from feet/waist to above shoulders.
+    struct PlusSpec
+    {
+        float xOffset;
+        float startY;
+        float rise;
+        float delay;
+        float size;
+    };
+    constexpr std::array<PlusSpec, 4> pluses{{
+        {-15.0f, -8.0f, 54.0f, 0.00f, 5.2f},
+        { 14.0f, -5.0f, 52.0f, 0.14f, 4.8f},
+        { -3.0f, -12.0f, 60.0f, 0.24f, 5.8f},
+        { 19.0f, -10.0f, 48.0f, 0.36f, 4.2f},
+    }};
+    for (const auto& p : pluses)
+    {
+        const float localT = (t - p.delay) / std::max(0.15f, 1.0f - p.delay);
+        if (localT <= 0.0f || localT >= 1.0f) continue;
+        const float ease = 1.0f - (1.0f - localT) * (1.0f - localT);
+        const float fadeIn = std::clamp(localT / 0.18f, 0.0f, 1.0f);
+        const float fadeOut = std::clamp((1.0f - localT) / 0.30f, 0.0f, 1.0f);
+        const float env = fadeIn * fadeOut * alpha;
+        if (env <= 0.01f) continue;
+
+        const float cx = anchor.x + p.xOffset * scale;
+        const float cy = anchor.y + (p.startY - p.rise * ease) * scale;
+        const float arm = p.size * scale;
+        const float thick = std::max(1.6f, p.size * 0.34f * scale);
+        const float haloPad = std::max(1.2f, p.size * 0.24f * scale);
+
+        const SDL_FColor halo{0.24f, 0.88f, 0.46f, 0.58f * env};
+        const SDL_FColor core{0.86f, 1.00f, 0.90f, 0.95f * env};
+        // Outer emerald halo cross
+        pushQuad(cx - arm - haloPad, cy - thick * 0.5f - haloPad, cx + arm + haloPad, cy + thick * 0.5f + haloPad, halo, halo);
+        pushQuad(cx - thick * 0.5f - haloPad, cy - arm - haloPad, cx + thick * 0.5f + haloPad, cy + arm + haloPad, halo, halo);
+        // Inner luminous mint-white '+' core
+        pushQuad(cx - arm, cy - thick * 0.5f, cx + arm, cy + thick * 0.5f, core, core);
+        pushQuad(cx - thick * 0.5f, cy - arm, cx + thick * 0.5f, cy + arm, core, core);
+    }
+
+    if (!indices.empty())
+    {
+        Engine::getInstance()->renderColoredMesh(vertices, indices);
+    }
+}
+
 void drawBattleVfxSprites(std::span<const BattleVfxSprite> sprites, Pointf anchor, float scale)
 {
     auto* group = TextureManager::getInstance()->getTextureGroup(BattleCommonVfxGroup);
@@ -438,15 +519,22 @@ void drawBattleVfxSprites(std::span<const BattleVfxSprite> sprites, Pointf ancho
     {
         const auto info = battleCommonVfxClip(sprite.clip);
         if (info.count <= 0) continue;
+        // Skip the completely empty final baked frame on CueHeal (frame 15 has zero alpha).
+        const int usableCount = sprite.clip == BattleCommonVfx::CueHeal && info.count > 1
+            ? info.count - 1 : info.count;
         int localFrame = sprite.frame;
         if (sprite.durationFrames > 0)
-            localFrame = std::min(localFrame * info.count / sprite.durationFrames, info.count - 1);
-        if (localFrame >= 0 && localFrame < info.count)
+            localFrame = std::min(localFrame * usableCount / sprite.durationFrames, usableCount - 1);
+        if (localFrame >= 0 && localFrame < usableCount)
         {
             const int index = info.start + localFrame;
             if (index >= 0 && index < group->getTextureCount())
                 drawBattleVfxSpriteTexture(group->group_[index], info.scale, info.alpha,
                     anchor + sprite.offset * scale, sprite.scale * scale, 0, 1, sprite.alpha);
+        }
+        if (sprite.clip == BattleCommonVfx::CueHeal)
+        {
+            drawHealRisingPlusOverlay(anchor, scale, sprite.frame, sprite.durationFrames, sprite.alpha);
         }
     }
 }

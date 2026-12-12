@@ -113,6 +113,10 @@ enum class Icon : int
     AttackFormChain,
     Bookmark,
     BookmarkFilled,
+    TagEquipment = 57,
+    TagTalentEquipment,
+    TagDivineShop,
+    TagEnemyArmed,
 };
 
 inline int iconId(Icon icon) { return static_cast<int>(icon); }
@@ -202,6 +206,17 @@ inline Color controlText(ControlState state)
         return negative;
     }
     return ink;
+}
+
+inline void drawClickableUnderline(int x, int y, int width, Color accent)
+{
+    auto* renderer = UIRenderer::getInstance();
+    const Color underline{ accent.r, accent.g, accent.b, 165 };
+    for (int dot = x + 1; dot < x + width - 2; dot += 5)
+    {
+        renderer->drawLine(underline, { static_cast<float>(dot), static_cast<float>(y) },
+            { static_cast<float>(std::min(dot + 2, x + width - 1)), static_cast<float>(y) });
+    }
 }
 
 inline void attentionOutline(UiRect frame, Color color, int thickness = 3)

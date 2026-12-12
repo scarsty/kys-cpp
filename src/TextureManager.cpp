@@ -194,6 +194,16 @@ static bool allowSpriteAtlasGroup(const std::string& path)
         && !path.contains("/kit-");
 }
 
+static bool needsShadowFootprintGroup(const std::string& path)
+{
+    return path.contains("/fight/")
+        || path.contains("\\fight\\")
+        || path.contains("/kit-")
+        || path.contains("\\kit-")
+        || path.ends_with("/smap")
+        || path.ends_with("\\smap");
+}
+
 struct FrameSourceLookup
 {
     std::optional<TextureWarpper::RawSource> source;
@@ -221,6 +231,7 @@ static FrameSourceLookup readFrameSourceWithStatus(GroupInfo& group, const std::
     TextureWarpper::RawSource source;
     source.trimTransparent = trimIconGroup(group.path);
     source.fightSprite = fightSprite;
+    source.computeShadowFootprint = needsShadowFootprintGroup(group.path);
 
     auto appendArchive = [&](auto& archive) {
         for (const char* ext : {".webp", ".png"})
@@ -443,6 +454,7 @@ std::shared_ptr<TextureWarpper> TextureWarpper::stageAnimation() const
 bool TextureWarpper::stageFrame(const std::shared_ptr<TextureWarpper>& staged, int slot, const DecodedSpriteSurface& decoded, bool optional)
 {
     if (slot == 0 && staged->group_info_->path.contains("/fight/")) staged->alpha_bounds_ = decoded.alphaBounds;
+    if (slot >= 0 && slot < SUB_TEXTURE_COUNT) staged->shadow_footprints_[slot] = decoded.shadowFootprint;
     return uploadDecodedFrame(*staged, slot, decoded, allowSpriteAtlasGroup(staged->group_info_->path),
         slot == 0 && !decoded.whiteAlpha.empty(), optional, staged);
 }
@@ -460,6 +472,7 @@ bool TextureWarpper::publishAnimation(TextureWarpper& staged, int frames, bool w
         tex[i] = staged.tex[i];
         tex_rect[i] = staged.tex_rect[i];
         owns_tex[i] = std::exchange(staged.owns_tex[i], false);
+        shadow_footprints_[i] = staged.shadow_footprints_[i];
     }
     alpha_bounds_ = staged.alpha_bounds_;
     tex_white = staged.tex_white;
@@ -495,6 +508,7 @@ void TextureWarpper::applyPrimaryDecoded(const DecodedSpriteSurface& decoded, bo
     const bool fightSprite = group_info_->path.contains("/fight/");
     const bool allowAtlas = allowSpriteAtlasGroup(group_info_->path);
     if (fightSprite) alpha_bounds_ = decoded.alphaBounds;
+    shadow_footprints_[0] = decoded.shadowFootprint;
     if (!uploadDecodedFrame(*this, 0, decoded, allowAtlas, !decoded.whiteAlpha.empty(), optional))
     {
         loaded = true;
@@ -524,6 +538,7 @@ void TextureWarpper::load(bool optional, bool whiteMask)
 
         auto uploadSlot = [&](const DecodedSpriteSurface& decoded, int slot, bool captureMeta, bool needsWhite) -> bool {
             if (captureMeta && fightSprite) alpha_bounds_ = decoded.alphaBounds;
+            if (slot >= 0 && slot < SUB_TEXTURE_COUNT) shadow_footprints_[slot] = decoded.shadowFootprint;
             if (!uploadDecodedFrame(*this, slot, decoded, allowAtlas, needsWhite, optional))
                 return false;
             if (slot == 0)
@@ -635,6 +650,7 @@ void TextureWarpper::destory()
         tex[i] = nullptr;
         tex_rect[i] = {};
         owns_tex[i] = false;
+        shadow_footprints_[i] = {};
     }
     if (tex_white && owns_tex_white)
     {

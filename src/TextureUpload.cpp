@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstring>
 #include <fstream>
 #include <memory>
@@ -163,7 +164,7 @@ SDL_Surface* decodeWithSdlImageLocked(std::span<const char> bytes)
 }
 
 DecodedSpriteSurface finalizeDecodedSurface(SDL_Surface* raw, bool trimTransparent,
-    bool computeAlphaBounds, bool extractWhiteAlpha, bool fightSprite)
+    bool computeAlphaBounds, bool extractWhiteAlpha, bool fightSprite, bool computeShadowFootprint)
 {
     DecodedSpriteSurface result;
     if (!raw) return result;
@@ -194,6 +195,10 @@ DecodedSpriteSurface finalizeDecodedSurface(SDL_Surface* raw, bool trimTranspare
         analyzeRgbaAlpha(rgba,
             computeAlphaBounds ? &result.alphaBounds : nullptr,
             extractWhiteAlpha ? &result.whiteAlpha : nullptr);
+    }
+    if (computeShadowFootprint)
+    {
+        result.shadowFootprint = computeSpriteShadowFootprint(rgba);
     }
     return result;
 }
@@ -232,18 +237,122 @@ bool rendererSupportsNativeIndex8(SDL_Renderer* renderer)
     return false;
 }
 
+SpriteShadowFootprint computeSpriteShadowFootprint(const SDL_Surface& surface)
+{
+    SpriteShadowFootprint result;
+    if (surface.w <= 0 || surface.h <= 0 || SDL_MUSTLOCK(&surface)) return result;
+
+    constexpr Uint8 kSolidAlpha = 96;
+    std::vector<int> colBot(static_cast<std::size_t>(surface.w), -1);
+    int minX = surface.w;
+    int maxX = -1;
+    int minY = surface.h;
+    int maxY = -1;
+    const auto* row = static_cast<const Uint8*>(surface.pixels);
+    for (int y = 0; y < surface.h; ++y, row += surface.pitch)
+    {
+        for (int x = 0; x < surface.w; ++x)
+        {
+            if (row[x * 4 + 3] >= kSolidAlpha)
+            {
+                minX = std::min(minX, x);
+                maxX = std::max(maxX, x);
+                minY = std::min(minY, y);
+                maxY = std::max(maxY, y);
+                colBot[static_cast<std::size_t>(x)] = y;
+            }
+        }
+    }
+    if (maxY < 0) return result;
+
+    const int solidW = maxX - minX + 1;
+    const int solidH = maxY - minY + 1;
+    result.solidBounds = { minX, minY, solidW, solidH };
+
+    // Build the lower visual convex hull across ground-touching columns (bottom 30% of solid height)
+    // so diagonal isometric props and striding stances pin both feet/legs directly to the ground.
+    const float bandY = static_cast<float>(maxY) - static_cast<float>(solidH) * 0.30f;
+    struct GridPt { int x; int y; };
+    std::vector<GridPt> hull;
+    hull.reserve(static_cast<std::size_t>(solidW));
+    for (int x = minX; x <= maxX; ++x)
+    {
+        const int y = colBot[static_cast<std::size_t>(x)];
+        if (y < 0 || static_cast<float>(y) < bandY) continue;
+        while (hull.size() >= 2)
+        {
+            const auto& a = hull[hull.size() - 2];
+            const auto& b = hull[hull.size() - 1];
+            const long long cross = static_cast<long long>(b.x - a.x) * (y - a.y)
+                - static_cast<long long>(b.y - a.y) * (x - a.x);
+            if (cross >= 0) hull.pop_back();
+            else break;
+        }
+        hull.push_back({ x, y });
+    }
+
+    float bestSlope = 0.0f;
+    int bestSpan = 0;
+    GridPt bestA{};
+    GridPt bestB{};
+    for (std::size_t i = 0; i + 1 < hull.size(); ++i)
+    {
+        const auto& a = hull[i];
+        const auto& b = hull[i + 1];
+        const int span = b.x - a.x;
+        if (span <= 0) continue;
+        const float slope = static_cast<float>(b.y - a.y) / static_cast<float>(span);
+        if (std::abs(slope) <= 0.62f && span > bestSpan)
+        {
+            bestSpan = span;
+            bestSlope = slope;
+            bestA = a;
+            bestB = b;
+        }
+    }
+
+    if (bestSpan > 0 && static_cast<float>(bestSpan) >= static_cast<float>(solidW) * 0.22f
+        && std::abs(bestSlope) >= 0.12f)
+    {
+        result.refX = static_cast<float>(bestA.x + bestB.x) * 0.5f;
+        result.refY = static_cast<float>(bestA.y + bestB.y) * 0.5f + 1.0f;
+        result.slope = bestSlope;
+    }
+    else
+    {
+        const float footBandY = static_cast<float>(maxY) - std::max(4.0f, static_cast<float>(solidH) * 0.04f);
+        int footMinX = maxX;
+        int footMaxX = minX;
+        for (int x = minX; x <= maxX; ++x)
+        {
+            const int y = colBot[static_cast<std::size_t>(x)];
+            if (y >= 0 && static_cast<float>(y) >= footBandY)
+            {
+                footMinX = std::min(footMinX, x);
+                footMaxX = std::max(footMaxX, x);
+            }
+        }
+        result.refX = static_cast<float>(footMinX + footMaxX) * 0.5f;
+        result.refY = static_cast<float>(maxY + 1);
+        result.slope = 0.0f;
+    }
+    result.valid = true;
+    return result;
+}
+
 DecodedSpriteSurface decodeSpriteFromMemory(std::span<const char> bytes, bool trimTransparent,
-    bool computeAlphaBounds, bool extractWhiteAlpha, bool fightSprite)
+    bool computeAlphaBounds, bool extractWhiteAlpha, bool fightSprite, bool computeShadowFootprint)
 {
     if (bytes.empty()) return {};
     SDL_Surface* raw = tryDecodePngDirect(bytes);
     if (!raw) raw = tryDecodeWebpDirect(bytes);
     if (!raw) raw = decodeWithSdlImageLocked(bytes);
-    return finalizeDecodedSurface(raw, trimTransparent, computeAlphaBounds, extractWhiteAlpha, fightSprite);
+    return finalizeDecodedSurface(raw, trimTransparent, computeAlphaBounds, extractWhiteAlpha,
+        fightSprite, computeShadowFootprint);
 }
 
 DecodedSpriteSurface decodeSpriteFromFile(const std::string& filename, bool trimTransparent,
-    bool computeAlphaBounds, bool extractWhiteAlpha, bool fightSprite)
+    bool computeAlphaBounds, bool extractWhiteAlpha, bool fightSprite, bool computeShadowFootprint)
 {
     if (filename.empty()) return {};
     std::ifstream input(filename, std::ios::binary | std::ios::ate);
@@ -253,7 +362,8 @@ DecodedSpriteSurface decodeSpriteFromFile(const std::string& filename, bool trim
     std::vector<char> bytes(static_cast<std::size_t>(size));
     input.seekg(0);
     if (!input.read(bytes.data(), size)) return {};
-    return decodeSpriteFromMemory(bytes, trimTransparent, computeAlphaBounds, extractWhiteAlpha, fightSprite);
+    return decodeSpriteFromMemory(bytes, trimTransparent, computeAlphaBounds, extractWhiteAlpha,
+        fightSprite, computeShadowFootprint);
 }
 
 DecodedSpriteSurface decodeSpriteCandidates(const SpriteRawSource& source)
@@ -262,8 +372,10 @@ DecodedSpriteSurface decodeSpriteCandidates(const SpriteRawSource& source)
     for (const auto& candidate : source.candidates)
     {
         DecodedSpriteSurface decoded = !candidate.bytes.empty()
-            ? decodeSpriteFromMemory(candidate.bytes, source.trimTransparent, source.fightSprite, white, source.fightSprite)
-            : decodeSpriteFromFile(candidate.filename, source.trimTransparent, source.fightSprite, white, source.fightSprite);
+            ? decodeSpriteFromMemory(candidate.bytes, source.trimTransparent, source.fightSprite, white,
+                source.fightSprite, source.computeShadowFootprint)
+            : decodeSpriteFromFile(candidate.filename, source.trimTransparent, source.fightSprite, white,
+                source.fightSprite, source.computeShadowFootprint);
         if (decoded.rgba) return decoded;
     }
     return {};

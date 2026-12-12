@@ -330,7 +330,8 @@ void BattleSceneClassicRenderer::draw(const Context& ctx, std::pmr::memory_resou
 
     classic_shadow_casters_.clear();
     auto appendClassicCaster = [&](TextureWarpper* tex, float footX, float footY, float scale, float opacity,
-        std::optional<int> phase) {
+        std::optional<int> phase, float contactRadius, float contactOpacity, bool clampRootToGround,
+        float altitude = 0.0f) {
         if (!tex || opacity <= 0.0f) return;
         tex->load();
         const int frameIdx = phase
@@ -339,17 +340,22 @@ void BattleSceneClassicRenderer::draw(const Context& ctx, std::pmr::memory_resou
         auto* rawTex = tex->getTexture(frameIdx);
         if (!rawTex) return;
         const Rect src = tex->sourceRect(frameIdx);
-        classic_shadow_casters_.push_back({
-            .texture = rawTex,
-            .srcRect = SDL_Rect{ src.x, src.y, src.w, src.h },
-            .footX = footX,
-            .footY = footY,
-            .dx = static_cast<float>(tex->dx),
-            .dy = BattleSceneRenderMath::groundedSilhouetteTop(static_cast<float>(tex->dy), scale, tex->alphaBounds()),
-            .scaledW = static_cast<float>(tex->w) * scale,
-            .scaledH = static_cast<float>(tex->h) * scale,
-            .opacity = opacity,
-        });
+        classic_shadow_casters_.push_back(KysChess::BattleAtmosphere::makeClassicSilhouetteCaster(
+            rawTex,
+            SDL_Rect{ src.x, src.y, src.w, src.h },
+            static_cast<float>(tex->w),
+            static_cast<float>(tex->h),
+            static_cast<float>(tex->dx),
+            static_cast<float>(tex->dy),
+            footX,
+            footY,
+            scale,
+            opacity,
+            tex->shadowFootprint(frameIdx),
+            contactRadius,
+            contactOpacity,
+            clampRootToGround,
+            altitude));
     };
     for (const auto& b : classic_buildings_)
     {
@@ -360,18 +366,27 @@ void BattleSceneClassicRenderer::draw(const Context& ctx, std::pmr::memory_resou
             static_cast<float>(renderWorldY(b.p.y / 2.0)),
             b.scale,
             static_cast<float>(b.alpha) / 255.0f,
-            b.animationPhase);
+            b.animationPhase,
+            0.0f,
+            0.0f,
+            true);
     }
     for (const auto& actor : preparedActors)
     {
         if (!actor.castsShadow) continue;
+        const float altScale = std::max(0.55f, 1.0f - actor.position.z / 160.0f);
+        const float altAlpha = std::max(0.35f, 1.0f - actor.position.z / 140.0f);
         appendClassicCaster(
             actor.tex,
             static_cast<float>(renderWorldX(actor.position.x)),
-            static_cast<float>(renderWorldY(BattleSceneRenderCommon::renderGroundY(actor.position))),
+            static_cast<float>(renderWorldY(actor.position.y / 2.0)),
             1.0f,
             1.0f,
-            std::nullopt);
+            std::nullopt,
+            11.0f * altScale,
+            0.16f * altAlpha,
+            true,
+            static_cast<float>(actor.position.z));
     }
     ctx.atmosphere.updateCastShadows(
         &kitPlan, cameraCell, ctx.viewWidthRegion, ctx.viewSumRegion);

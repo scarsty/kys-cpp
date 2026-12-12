@@ -14,6 +14,9 @@
 #include <format>
 #include <unordered_set>
 #include <utility>
+#ifdef __EMSCRIPTEN__
+#include <emscripten/emscripten.h>
+#endif
 
 namespace KysChess
 {
@@ -1252,13 +1255,13 @@ void ChessSelectionScreen::drawLineupStrip()
     const auto& lineup = panelData.context;
     auto* renderer = UIRenderer::getInstance();
 
-    // Leave x=0..64 clear for the WASM fullscreen button at bottom-left.
-    constexpr UiRect strip{ 64, 648, 1200, 64 };
+    // Match the symmetric 16px horizontal margin of the selection header and card panel above.
+    constexpr UiRect strip{ 16, 648, 1248, 64 };
     panel(strip.x, strip.y, strip.w, strip.h);
     renderer->drawRoundedRect({ gold.r, gold.g, gold.b, 64 }, strip.x, strip.y, strip.w, strip.h, Spacing::panelCorner);
 
     // Rightmost: read-only full lineup drawer button.
-    const UiRect drawerFrame{ 1112, strip.y + 10, 140, 44 };
+    const UiRect drawerFrame{ strip.x + strip.w - 154, strip.y + 10, 140, 44 };
     if (panelData.openDrawer)
     {
         button({ ControlKey::LineupDrawer }, drawerFrame, "查看陣容",
@@ -1293,8 +1296,22 @@ void ChessSelectionScreen::drawLineupStrip()
             .imageId = syn.iconId, .active = syn.active}, pill);
     }
 
-    // Left: deployed and bench chips.
-    int x = strip.x + 10;
+    // Keep the outer panel flush with the 16px margins above; on WASM convert #fs-btn bounds to logical UI coordinates.
+#ifdef __EMSCRIPTEN__
+    const int fsClearX = EM_ASM_INT({
+        var btn = document.getElementById('fs-btn');
+        var canvas = document.getElementById('canvas');
+        if (!btn || !canvas) return 0;
+        var br = btn.getBoundingClientRect();
+        var cr = canvas.getBoundingClientRect();
+        if (br.width <= 0 || cr.width <= 0 || br.bottom <= cr.top || br.top >= cr.bottom) return 0;
+        var overlapPx = br.right - cr.left;
+        return overlapPx > 0 ? Math.ceil(overlapPx * $0 / cr.width) + 12 : 0;
+    }, Engine::getInstance()->getUIWidth());
+    int x = std::max(strip.x + 16, fsClearX);
+#else
+    int x = strip.x + 16;
+#endif
     label("出戰", 13, x, strip.y + 12, muted, 44);
     label(std::format("{}/{}", lineup.deployedCount, lineup.deployedLimit), 15, x, strip.y + 32, gold, 48);
     x += 52;

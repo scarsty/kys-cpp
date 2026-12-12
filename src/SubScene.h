@@ -59,8 +59,12 @@ private:
     std::vector<KysChess::BattleSilhouetteCaster> shadow_casters_;
     CloudGroup* cloud_group_{ };
     UiRect preparation_button_{ 1032, 20, 216, 60 };
+    std::optional<Point> walk_target_;
+    std::optional<UiPoint> last_motion_pointer_;
 
     void setID(int id);
+    Point resolvePointerTile(UiPoint uiPosition, int refX, int refY) const;
+    void updateHoverCursor(UiPoint uiPosition);
     void syncChessHubScene(bool allowReposition = true);
     void drawBackground() override;
     PointerResult onPointerEvent(const PointerEvent& event) override;

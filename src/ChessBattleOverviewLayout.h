@@ -33,9 +33,9 @@ inline UiRect team(int side, int rowCount, int synergyRows)
 inline UiRect detailsFor(int rowCount, int synergyRows)
 {
     const auto teamFrame = team(0, rowCount, synergyRows);
+    const int top = teamFrame.y + teamFrame.h + 8;
     const int bottom = proceed.y - 12;
-    const int height = std::min(bottom - (teamFrame.y + teamFrame.h + 8), 164);
-    return { 16, bottom - height, 1248, height };
+    return { 16, top, 1248, bottom - top };
 }
 
 inline UiRect detailIdentity(UiRect frame)

@@ -53,7 +53,7 @@ BattleStatusVfx::Appearance BattleStatusVfx::appearance(Cue cue)
     case Cue::Removed: return {BattleCommonVfx::StatusRemoved, {0, -36}, .70f, 0, 0, 10, 12};
     case Cue::Break: return {BattleCommonVfx::StatusBreak, {0, -36}, .90f, 0, 5, 12, 8};
     case Cue::Guard: return {BattleCommonVfx::StatusGuard, {0, -36}, .90f, 1, 4, 14, 12};
-    case Cue::Heal: return {BattleCommonVfx::CueHeal, {}, 1.0f, 3, 1, 18, 6};
+    case Cue::Heal: return {BattleCommonVfx::CueHeal, {0, -24}, 0.95f, 3, 1, 22, 4};
     case Cue::Cleanse: return {BattleCommonVfx::CueCleanse, {0, -36}, 1.0f, 1, 7, 16, 8};
     case Cue::Mana: return {BattleCommonVfx::StatusMana, {0, -32}, .72f, 2, 1, 10, 24};
     case Cue::Positive: return {BattleCommonVfx::CuePositive, {}, .85f, 1, 1, 12, 30};
@@ -169,8 +169,16 @@ std::pmr::vector<BattleVfxSprite> BattleStatusVfx::sprites(int unitId, std::pmr:
         const int age = frame_ - active->start;
         const auto style = appearance(active->cue);
         // Hold full brightness until the final four frames; anchor over the unit body rather than floating above the head.
-        const float fade = std::min(1.0f, (style.durationFrames - age) / 4.0f);
-        out.push_back({style.clip, age, style.offset, style.scale, fade, style.durationFrames});
+        Pointf offset = style.offset;
+        float fade = std::min(1.0f, (style.durationFrames - age) / 4.0f);
+        if (active->cue == Cue::Heal)
+        {
+            // Rise gently from feet upward through the character's torso without double-fading the baked tail.
+            const float progress = static_cast<float>(age) / static_cast<float>(std::max(1, style.durationFrames));
+            offset.y -= progress * 14.0f;
+            fade = std::min(1.0f, (style.durationFrames - age) / 3.0f);
+        }
+        out.push_back({style.clip, age, offset, style.scale, fade, style.durationFrames});
     }
     return out;
 }

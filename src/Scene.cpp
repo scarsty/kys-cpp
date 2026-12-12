@@ -213,12 +213,27 @@ void Scene::renderMouseCursorFloor(int x, int y)
 {
     const float cx = static_cast<float>(x);
     const float cy = static_cast<float>(y - TILE_H + 2);
-    constexpr SDL_FColor white{1, 1, 1, 0.5f};
-    const std::array<SDL_Vertex, 4> vertices{{
-        {{cx, cy - TILE_H}, white, {}}, {{cx + TILE_W, cy}, white, {}},
-        {{cx, cy + TILE_H}, white, {}}, {{cx - TILE_W, cy}, white, {}},
+    // Draw a hollow isometric diamond outline matching classic smap/1 without filling the tile interior.
+    constexpr float outerW = static_cast<float>(TILE_W);
+    constexpr float outerH = static_cast<float>(TILE_H);
+    constexpr float borderX = 4.0f;
+    constexpr float borderY = 2.0f;
+    constexpr float innerW = outerW - borderX;
+    constexpr float innerH = outerH - borderY;
+    constexpr SDL_FColor outline{0.92f, 0.56f, 0.40f, 0.72f};
+    const std::array<SDL_Vertex, 8> vertices{{
+        {{cx, cy - outerH}, outline, {}}, {{cx + outerW, cy}, outline, {}},
+        {{cx, cy + outerH}, outline, {}}, {{cx - outerW, cy}, outline, {}},
+        {{cx, cy - innerH}, outline, {}}, {{cx + innerW, cy}, outline, {}},
+        {{cx, cy + innerH}, outline, {}}, {{cx - innerW, cy}, outline, {}},
     }};
-    Engine::getInstance()->renderColoredMesh(vertices, std::array{0, 1, 2, 0, 2, 3});
+    constexpr std::array<int, 24> indices{{
+        0, 1, 5, 0, 5, 4,
+        1, 2, 6, 1, 6, 5,
+        2, 3, 7, 2, 7, 6,
+        3, 0, 4, 3, 4, 7,
+    }};
+    Engine::getInstance()->renderColoredMesh(vertices, indices);
 }
 
 void Scene::calCursorPosition(int x, int y)
@@ -284,11 +299,14 @@ void Scene::FindWay(int Mx, int My, int Fx, int Fy)
         s_num++;
         if (t->x == Fx && t->y == Fy)
         {
-            way_que_.push_back(*t);
             while (t->getParent())
             {
                 way_que_.push_back(*t);
                 t = t->getParent();
+            }
+            if (way_que_.empty())
+            {
+                way_que_.push_back(*t);
             }
             break;
         }

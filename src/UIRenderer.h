@@ -29,7 +29,7 @@ public:
     void drawRoundedRect(Color color, int x, int y, int w, int h, int radius,
         BlendMode blend = BLENDMODE_BLEND);
     void drawAnimatedRoundedRect(Color color, int x, int y, int w, int h, int radius,
-        double phase, int dotCount = 2, double dotLength = 0.12, BlendMode blend = BLENDMODE_BLEND);
+        double phase, int dotCount = 2, double dotLength = 0.18, BlendMode blend = BLENDMODE_BLEND);
     void drawTexture(TextureWarpper* texture, int x, int y,
         const TextureManager::RenderInfo& info = { }, int w = -1, int h = -1);
     void drawTexture(const std::string& group, int id, int x, int y,
