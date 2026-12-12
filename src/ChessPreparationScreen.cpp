@@ -398,7 +398,7 @@ void ChessPreparationScreen::rebuild(std::string focus)
     h_ = Engine::getInstance()->getUIHeight();
     pieceCards_.clear();
     shopCards_.clear();
-    stageTags_.clear();
+    stagePreviews_.clear();
     rosterOrder_.reconcile(session_.state());
     constexpr int gutter = 8;
     UiRect main{ 16, 70, w_ - 32, h_ - 70 - 12 };
@@ -442,137 +442,94 @@ void ChessPreparationScreen::rebuild(std::string focus)
     }
 }
 
-void ChessPreparationScreen::header()
+void ChessPreparationScreen::stageSummary(UiRect frame)
 {
-    panel({16, 10, w_ - 32, 52});
-    const auto roadmap = buildChessProgressionRoadmap(session_.state(), session_.content());
-    const auto* activeAct = roadmap.currentAct();
-    const auto* currentNode = roadmap.currentNode();
-    const std::string stageText = observation_.campaignComplete
-        ? std::format("通關 · {}", chessDifficultyDisplayName(observation_.difficulty))
-        : std::format("{}/{} 關 · {}", observation_.fight + 1, session_.content().balance().totalFights,
-              chessDifficultyDisplayName(observation_.difficulty));
-    const Color stageColor = observation_.campaignComplete ? positive
-        : observation_.difficulty == Difficulty::Hard ? negative
-        : observation_.difficulty == Difficulty::Easy ? positive : gold;
-
-    struct PendingStageBadge
-    {
-        ChessProgressionTagVisual visual;
-        std::string countText;
-        std::string detailText;
-        int width{};
-    };
-    std::vector<PendingStageBadge> pendingBadges;
-    int badgesTotalW = 0;
-    if (!roadmap.campaignComplete && currentNode)
-    {
-        auto addBadge = [&](const ChessProgressionTagVisual& vis, std::string countText, std::string detailText)
-        {
-            const int countW = countText.empty() ? 0 : displayTextAdvance(countText, 12) + 2;
-            const int bw = 16 + 6 + countW;
-            if (!pendingBadges.empty()) badgesTotalW += 4;
-            badgesTotalW += bw;
-            pendingBadges.push_back({ vis, std::move(countText), std::move(detailText), bw });
-        };
-        for (const auto& reward : currentNode->rewards)
-        {
-            addBadge(progressionRewardTagVisual(reward.kind), { }, reward.detail);
-        }
-        if (currentNode->enemyEquipmentCount > 0)
-        {
-            addBadge(progressionEnemyArmedTagVisual(), std::to_string(currentNode->enemyEquipmentCount),
-                std::format("敵方 {} 名棋子持械出戰（最高 {} 階{}）",
-                    currentNode->enemyEquipmentCount, currentNode->enemyEquipmentMaxTier,
-                    currentNode->enemyDualEquipment ? " · 雙裝備" : ""));
-        }
-    }
-
-    const int stageTextW = displayTextAdvance(stageText, 18);
-    // Reserve a fixed horizontal slot for the longest stage label plus all possible current-stage badges
-    // so the remaining header controls never drift, while keeping the stage button and '>' snug to its content.
-    const int stageSlotW = std::min(304, std::max(180, w_ - 968));
-    const int stageContentW = std::min(stageSlotW,
-        8 + 24 + 6 + stageTextW + (badgesTotalW > 0 ? 8 + badgesTotalW : 0) + 6 + 12 + 8);
-    const UiRect stageFrame{ 24, 14, stageContentW, 44 };
-    auto& stageBtn = button("difficulty", stageFrame, { }, [this](UiFlow ui) -> UiTask<void>
+    auto& stage = button("difficulty", frame, {}, [this](UiFlow ui) -> UiTask<void>
         {
             co_await showChessProgressionScreen(ui, session_);
         });
-    stageBtn.tooltipBelow = true;
+    stage.tooltipBelow = true;
+    auto& rows = stage.tooltipRows;
+    const auto roadmap = buildChessProgressionRoadmap(session_.state(), session_.content());
+    const auto difficulty = chessDifficultyDisplayName(observation_.difficulty);
+    const Color difficultyColor = observation_.difficulty == Difficulty::Hard ? negative
+        : observation_.difficulty == Difficulty::Easy ? positive : gold;
+
+    auto recording = UIRenderer::getInstance()->record(stage.content);
+    const int left = frame.x + 36;
+    const int right = frame.x + frame.w - 34;
+    const int titleY = frame.y + 2;
+    constexpr int symbol = 22;
+    const int detailY = frame.y + 21;
+    icon(Icon::Mountain, { frame.x + 8, frame.y + 10, 24, 24 });
+    icon(Icon::Right, { frame.x + frame.w - 20, frame.y + 16, 12, 12 }, muted);
+    text(difficulty, right - displayTextAdvance(difficulty, Type::body), titleY, Type::body, difficultyColor);
     if (roadmap.campaignComplete)
     {
-        stageBtn.tooltipRows.push_back({ .text = "本局已通關 · 遠征模式開放", .spacingAfter = 4, .tone = PanelTextTone::Heading });
+        text("已通關", left, titleY, Type::body, positive);
+        icon(Icon::Expedition, { left, detailY, symbol, symbol });
+        rows.push_back({ .text = "本局已通關 · 遠征模式開放", .spacingAfter = 4, .tone = PanelTextTone::Heading });
     }
-    else if (currentNode)
+    else
     {
-        const std::string venuePrefix = activeAct
-            ? std::format("第{}卷 · {} · ", activeAct->actIndex + 1, activeAct->venueName)
-            : std::string{};
-        stageBtn.tooltipRows.push_back({
-            .text = currentNode->isFinal ? std::format("{}第 {} 關 · 終局決戰", venuePrefix, currentNode->fightNumber)
-                : currentNode->isMilestone ? std::format("{}第 {} 關 · 關隘試煉", venuePrefix, currentNode->fightNumber)
-                : std::format("{}第 {} 關", venuePrefix, currentNode->fightNumber),
-            .spacingAfter = 4,
-            .tone = PanelTextTone::Heading,
+        const auto& node = *roadmap.currentNode();
+        const auto& act = *roadmap.currentAct();
+        const auto number = std::to_string(node.fightNumber);
+        text(number, left, titleY - 1, 20, ink);
+        text(std::format(" / {} 關", roadmap.nodes.size()), left + displayTextAdvance(number, 20), titleY, Type::body, muted);
+        rows.push_back({
+            .text = std::format("第{}卷 · {} · 第 {} 關{}", act.actIndex + 1, act.venueName, node.fightNumber,
+                node.isFinal ? " · 終局決戰" : node.isMilestone ? " · 關隘試煉" : ""),
+            .spacingAfter = 4, .tone = PanelTextTone::Heading,
         });
-        stageBtn.tooltipRows.push_back({
+        rows.push_back({
             .text = std::format("敵方 {} 名（{}–{}★） · 基礎賞金 +{} 金 · +{} 經驗",
-                currentNode->enemyCount, currentNode->enemyMinStar, currentNode->enemyMaxStar,
-                currentNode->baseGold, currentNode->experience),
+                node.enemyCount, node.enemyMinStar, node.enemyMaxStar, node.baseGold, node.experience),
         });
-        if (currentNode->enemyEquipmentCount > 0)
+
+        // Enemy counts stay on the left; rewards grow inward from the difficulty column.
+        const auto drawCount = [&](int x, Icon glyph, int count, Color color)
         {
-            stageBtn.tooltipRows.push_back({
-                .text = std::format("敵方持械：{} 名敵人（最高 {} 階{}）",
-                    currentNode->enemyEquipmentCount, currentNode->enemyEquipmentMaxTier,
-                    currentNode->enemyDualEquipment ? " · 雙裝備" : ""),
-            });
+            icon(glyph, { x, detailY, symbol, symbol }, color);
+            const auto value = std::to_string(count);
+            text(value, x + symbol + 2, detailY + (symbol - Type::metadata) / 2, Type::metadata, color);
+            return UiRect{ x, detailY, symbol + 2 + displayTextAdvance(value, Type::metadata), symbol };
+        };
+        const auto addPreview = [&](UiRect bounds, const ChessProgressionTagVisual& tag,
+                                    const std::string& detail, PanelTextTone tone)
+        {
+            stagePreviews_.push_back({ bounds, { .title = tag.title, .description = detail, .titleColor = tag.tint } });
+            rows.push_back({ .text = detail, .tone = tone });
+        };
+        drawCount(left, Icon::Character, node.enemyCount, muted);
+        if (node.enemyEquipmentCount > 0)
+        {
+            const auto tag = progressionEnemyArmedTagVisual();
+            const auto bounds = drawCount(left + 48, tag.icon, node.enemyEquipmentCount, negative);
+            addPreview(bounds, tag, progressionEnemyArmedDetail(node), PanelTextTone::Body);
         }
-        for (const auto& reward : currentNode->rewards)
+
+        constexpr int rewardGap = 6;
+        constexpr int stride = symbol + rewardGap;
+        int rewardX = right - static_cast<int>(node.rewards.size()) * stride + rewardGap;
+        for (const auto& reward : node.rewards)
         {
-            stageBtn.tooltipRows.push_back({ .text = reward.detail, .tone = PanelTextTone::Effect });
+            const auto tag = progressionRewardTagVisual(reward.kind);
+            const UiRect bounds{ rewardX, detailY, symbol, symbol };
+            icon(tag.icon, bounds, gold);
+            addPreview(bounds, tag, reward.detail, PanelTextTone::Effect);
+            rewardX += stride;
         }
     }
-    stageBtn.tooltipRows.push_back({ .text = "點擊開啟完整賽程圖", .tone = PanelTextTone::Inactive });
-    {
-        auto recording = UIRenderer::getInstance()->record(stageBtn.content);
-        icon(Icon::Mountain, { stageFrame.x + 8, stageFrame.y + 10, 24, 24 }, stageColor);
-        const int labelX = stageFrame.x + 38;
-        text(stageText, labelX, stageFrame.y + 12, 18, stageColor, stageTextW + 4);
+    rows.push_back({ .text = "點擊開啟完整賽程圖", .tone = PanelTextTone::Inactive });
+}
 
-        constexpr Color tagBg{ 26, 24, 22, 215 };
-        constexpr Color tagBorder{ 148, 138, 124, 125 };
-        int tagX = labelX + stageTextW + 8;
-        const int maxTagX = stageFrame.x + stageFrame.w - 22;
-        for (const auto& b : pendingBadges)
-        {
-            if (tagX + b.width > maxTagX) break;
-            const UiRect badge{ tagX, stageFrame.y + 11, b.width, 22 };
-            fill(badge, tagBg, 3);
-            outline(badge, tagBorder, 3);
-            icon(b.visual.icon, { badge.x + 3, badge.y + 3, 16, 16 }, b.visual.tint);
-            if (!b.countText.empty())
-            {
-                text(b.countText, badge.x + 20, badge.y + 5, 12, b.visual.tint);
-            }
-            stageTags_.push_back({
-                .frame = badge,
-                .icon = b.visual.icon,
-                .tint = b.visual.tint,
-                .badgeText = b.countText,
-                .infoCard = ChessInfoCardContent{
-                    .title = b.visual.title,
-                    .description = b.detailText.empty() ? std::string(b.visual.summary) : b.detailText,
-                    .titleColor = b.visual.tint,
-                },
-            });
-            tagX += b.width + 4;
-        }
-        icon(Icon::Right, { stageFrame.x + stageFrame.w - 18, stageFrame.y + 16, 12, 12 }, muted);
-    }
-
-    int cursorX = stageFrame.x + stageSlotW + 8;
+void ChessPreparationScreen::header()
+{
+    panel({ 16, 10, w_ - 32, 52 });
+    constexpr UiRect stageFrame{ 24, 14, 304, 44 };
+    stageSummary(stageFrame);
+    int cursorX = stageFrame.x + stageFrame.w + 8;
     const auto moneyText = std::to_string(observation_.money);
     auto& economy = button("economy", { cursorX, 14, 112, 44 }, { }, [this]
         {
@@ -2418,17 +2375,12 @@ void ChessPreparationScreen::drawTopmostOverlay()
         && stageControl && stageControl->enabled() && stageControl->interaction().hovered)
     {
         const auto pos = pointer.logicalPointerUiPosition();
-        for (const auto& tag : stageTags_)
+        for (const auto& preview : stagePreviews_)
         {
-            if (!tag.frame.contains(pos)) continue;
-            UIRenderer::getInstance()->fillRoundedRect(activeFill, tag.frame.x, tag.frame.y, tag.frame.w, tag.frame.h, 3);
-            UIRenderer::getInstance()->drawRoundedRect(gold, tag.frame.x, tag.frame.y, tag.frame.w, tag.frame.h, 3);
-            asset("chess-preparation", iconId(tag.icon), { tag.frame.x + 3, tag.frame.y + 3, 16, 16 }, false, gold);
-            if (!tag.badgeText.empty())
-            {
-                label(tag.badgeText, 12, tag.frame.x + 20, tag.frame.y + 5, gold, tag.frame.w - 20);
-            }
-            drawChessInfoPreview(tag.infoCard, tag.frame);
+            const auto& frame = preview.frame;
+            if (!frame.contains(pos)) continue;
+            drawClickableUnderline(frame.x, frame.y + frame.h, frame.w, preview.infoCard.titleColor);
+            drawChessInfoPreview(preview.infoCard, frame);
             return;
         }
     }

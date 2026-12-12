@@ -174,15 +174,12 @@ private:
         bool banned{ };
     };
     std::vector<ShopCard> shopCards_;
-    struct StageTagBadge
+    struct StagePreview
     {
         UiRect frame;
-        ChessUiStyle::Icon icon;
-        Color tint;
-        std::string badgeText;
         ChessInfoCardContent infoCard;
     };
-    std::vector<StageTagBadge> stageTags_;
+    std::vector<StagePreview> stagePreviews_;
     std::map<int, ChessPreparationCardMotion> cardMotions_;
     struct EquipmentPopover;
     EquipmentPopover* equipmentPopover_{ };
@@ -231,6 +228,7 @@ private:
 
     void rebuild(std::string focus = { });
     void header();
+    void stageSummary(UiRect frame);
     void roster();
     void shop();
     void inspector();

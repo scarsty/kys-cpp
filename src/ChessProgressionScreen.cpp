@@ -19,6 +19,12 @@
 
 namespace KysChess
 {
+std::string progressionEnemyArmedDetail(const ChessProgressionNode& node)
+{
+    return std::format("敵方 {} 人持械，最高 {} 階{}",
+        node.enemyEquipmentCount, node.enemyEquipmentMaxTier, node.enemyDualEquipment ? "，雙裝備" : "");
+}
+
 namespace
 {
 
@@ -465,9 +471,7 @@ private:
         if (node.enemyEquipmentCount > 0)
         {
             drawIconBadge(progressionEnemyArmedTagVisual(), std::to_string(node.enemyEquipmentCount),
-                std::format("敵方 {} 名棋子持械出戰（最高 {} 階{}）",
-                    node.enemyEquipmentCount, node.enemyEquipmentMaxTier,
-                    node.enemyDualEquipment ? " · 雙裝備" : ""));
+                progressionEnemyArmedDetail(node));
         }
         else if (node.noEnemySynergy)
         {
@@ -563,11 +567,7 @@ private:
         }
         if (node->enemyEquipmentCount > 0)
         {
-            const std::string equipWarning = std::format("敵方持械：{} 名敵人（最高 {} 階{}）",
-                node->enemyEquipmentCount,
-                node->enemyEquipmentMaxTier,
-                node->enemyDualEquipment ? " · 雙裝備" : "");
-            Font::getInstance()->draw(equipWarning, 15, x, y, negative);
+            Font::getInstance()->draw(progressionEnemyArmedDetail(*node), 15, x, y, negative);
             y += 24;
         }
         else

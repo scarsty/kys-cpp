@@ -48,6 +48,8 @@ inline ChessProgressionTagVisual progressionEnemyArmedTagVisual()
     return { ChessUiStyle::Icon::TagEnemyArmed, { 216, 172, 156, 255 }, "敵方持械", "本關敵方棋子攜帶裝備出戰" };
 }
 
+std::string progressionEnemyArmedDetail(const ChessProgressionNode& node);
+
 UiTask<void> showChessProgressionScreen(
     UiFlow& ui,
     const ChessGameSession& session,
