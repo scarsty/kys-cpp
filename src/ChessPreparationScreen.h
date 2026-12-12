@@ -174,12 +174,6 @@ private:
         bool banned{ };
     };
     std::vector<ShopCard> shopCards_;
-    struct StagePreview
-    {
-        UiRect frame;
-        ChessInfoCardContent infoCard;
-    };
-    std::vector<StagePreview> stagePreviews_;
     std::map<int, ChessPreparationCardMotion> cardMotions_;
     struct EquipmentPopover;
     EquipmentPopover* equipmentPopover_{ };

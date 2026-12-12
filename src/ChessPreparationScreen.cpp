@@ -398,7 +398,6 @@ void ChessPreparationScreen::rebuild(std::string focus)
     h_ = Engine::getInstance()->getUIHeight();
     pieceCards_.clear();
     shopCards_.clear();
-    stagePreviews_.clear();
     rosterOrder_.reconcile(session_.state());
     constexpr int gutter = 8;
     UiRect main{ 16, 70, w_ - 32, h_ - 70 - 12 };
@@ -456,18 +455,14 @@ void ChessPreparationScreen::stageSummary(UiRect frame)
         : observation_.difficulty == Difficulty::Easy ? positive : gold;
 
     auto recording = UIRenderer::getInstance()->record(stage.content);
-    const int left = frame.x + 36;
-    const int right = frame.x + frame.w - 34;
-    const int titleY = frame.y + 2;
-    constexpr int symbol = 22;
-    const int detailY = frame.y + 21;
-    icon(Icon::Mountain, { frame.x + 8, frame.y + 10, 24, 24 });
+    const int left = frame.x + 42;
+    const int titleY = frame.y + (frame.h - Type::body) / 2 - 1;
+    icon(Icon::Mountain, { frame.x + 8, frame.y + 8, 28, 28 });
     icon(Icon::Right, { frame.x + frame.w - 20, frame.y + 16, 12, 12 }, muted);
-    text(difficulty, right - displayTextAdvance(difficulty, Type::body), titleY, Type::body, difficultyColor);
+    text(difficulty, frame.x + frame.w - 32 - displayTextAdvance(difficulty, Type::body), titleY, Type::body, difficultyColor);
     if (roadmap.campaignComplete)
     {
         text("已通關", left, titleY, Type::body, positive);
-        icon(Icon::Expedition, { left, detailY, symbol, symbol });
         rows.push_back({ .text = "本局已通關 · 遠征模式開放", .spacingAfter = 4, .tone = PanelTextTone::Heading });
     }
     else
@@ -487,38 +482,13 @@ void ChessPreparationScreen::stageSummary(UiRect frame)
                 node.enemyCount, node.enemyMinStar, node.enemyMaxStar, node.baseGold, node.experience),
         });
 
-        // Enemy counts stay on the left; rewards grow inward from the difficulty column.
-        const auto drawCount = [&](int x, Icon glyph, int count, Color color)
-        {
-            icon(glyph, { x, detailY, symbol, symbol }, color);
-            const auto value = std::to_string(count);
-            text(value, x + symbol + 2, detailY + (symbol - Type::metadata) / 2, Type::metadata, color);
-            return UiRect{ x, detailY, symbol + 2 + displayTextAdvance(value, Type::metadata), symbol };
-        };
-        const auto addPreview = [&](UiRect bounds, const ChessProgressionTagVisual& tag,
-                                    const std::string& detail, PanelTextTone tone)
-        {
-            stagePreviews_.push_back({ bounds, { .title = tag.title, .description = detail, .titleColor = tag.tint } });
-            rows.push_back({ .text = detail, .tone = tone });
-        };
-        drawCount(left, Icon::Character, node.enemyCount, muted);
         if (node.enemyEquipmentCount > 0)
         {
-            const auto tag = progressionEnemyArmedTagVisual();
-            const auto bounds = drawCount(left + 48, tag.icon, node.enemyEquipmentCount, negative);
-            addPreview(bounds, tag, progressionEnemyArmedDetail(node), PanelTextTone::Body);
+            rows.push_back({ .text = progressionEnemyArmedDetail(node) });
         }
-
-        constexpr int rewardGap = 6;
-        constexpr int stride = symbol + rewardGap;
-        int rewardX = right - static_cast<int>(node.rewards.size()) * stride + rewardGap;
         for (const auto& reward : node.rewards)
         {
-            const auto tag = progressionRewardTagVisual(reward.kind);
-            const UiRect bounds{ rewardX, detailY, symbol, symbol };
-            icon(tag.icon, bounds, gold);
-            addPreview(bounds, tag, reward.detail, PanelTextTone::Effect);
-            rewardX += stride;
+            rows.push_back({ .text = reward.detail, .tone = PanelTextTone::Effect });
         }
     }
     rows.push_back({ .text = "點擊開啟完整賽程圖", .tone = PanelTextTone::Inactive });
@@ -527,24 +497,24 @@ void ChessPreparationScreen::stageSummary(UiRect frame)
 void ChessPreparationScreen::header()
 {
     panel({ 16, 10, w_ - 32, 52 });
-    constexpr UiRect stageFrame{ 24, 14, 304, 44 };
+    constexpr UiRect stageFrame{ 24, 14, 220, 44 };
     stageSummary(stageFrame);
-    int cursorX = stageFrame.x + stageFrame.w + 8;
+    constexpr int gap = 12;
+    constexpr UiRect economyFrame{ stageFrame.x + stageFrame.w + gap, 14, 112, 44 };
     const auto moneyText = std::to_string(observation_.money);
-    auto& economy = button("economy", { cursorX, 14, 112, 44 }, { }, [this]
+    auto& economy = button("economy", economyFrame, { }, [this]
         {
             navigate(View::Information, -1, "economy");
         },
         { .tooltip = "查看金幣、利息與勝利收入" });
     {
         auto recording = UIRenderer::getInstance()->record(economy.content);
-        icon(Icon::Coin, { cursorX + 10, 22, 28, 28 });
-        text(moneyText, cursorX + 46, 25, 20, gold);
-        icon(Icon::Right, { cursorX + 94, 30, 12, 12 }, muted);
+        icon(Icon::Coin, { economyFrame.x + 10, 22, 28, 28 });
+        text(moneyText, economyFrame.x + 46, 25, 20, gold);
+        icon(Icon::Right, { economyFrame.x + 94, 30, 12, 12 }, muted);
     }
-    cursorX += 120;
 
-    const int levelX = cursorX;
+    constexpr int levelX = economyFrame.x + economyFrame.w + gap;
     auto& level = button("level", { levelX, 14, 244, 44 }, { }, [this]
         {
             navigate(View::Information, -1, "level");
@@ -557,32 +527,33 @@ void ChessPreparationScreen::header()
         text(observation_.level < session_.content().balance().maxLevel ? std::format("經驗 {} / {}", observation_.experience, observation_.experienceForNextLevel) : "已滿級", levelX + 130, 28, 16, positive);
         icon(Icon::Right, { levelX + 230, 30, 12, 12 }, muted);
     }
-    cursorX += 254;
 
-    button("talent", { cursorX, 14, 122, 44 }, observation_.talentName, [this]
+    UiRect remaining{ 24, 14, w_ - 48, 44 };
+    const auto systemFrame = UiGeometry::takeRight(remaining, 44, 6);
+    const auto collapseFrame = UiGeometry::takeRight(remaining, 44, 6);
+    const auto guideFrame = UiGeometry::takeRight(remaining, 44, 56);
+    const auto bansFrame = UiGeometry::takeRight(remaining, 128, 16);
+    const auto neigongsFrame = UiGeometry::takeRight(remaining, 80, 16);
+    const auto talentFrame = UiGeometry::takeRight(remaining, 128);
+    button("talent", talentFrame, observation_.talentName, [this]
         {
             navigate(View::Information, -1, "talent");
         },
-        { .tooltip = "查看天賦說明與效果", .icon = Icon::Spark });
-    cursorX += 128;
+        { .tooltip = "查看天賦說明與效果", .icon = Icon::Spark, .iconSize = 28 });
 
-    button("neigongs", { cursorX, 14, 70, 44 }, std::to_string(observation_.obtainedNeigongIds.size()), [this]
+    button("neigongs", neigongsFrame, std::to_string(observation_.obtainedNeigongIds.size()), [this]
         {
             navigate(View::Neigongs);
         },
-        { .tooltip = "已獲得內功與效果", .icon = Icon::Book });
-    cursorX += 76;
+        { .tooltip = "已獲得內功與效果", .icon = Icon::Book, .iconSize = 28 });
 
     const int remainingBans = std::max(0, observation_.maximumBanCount - static_cast<int>(observation_.bans.size()));
-    button("bans", { cursorX, 14, 128, 44 }, std::format("禁({})", remainingBans), [this](UiFlow ui)
+    button("bans", bansFrame, std::format("禁({})", remainingBans), [this](UiFlow ui)
         {
             return openMenu(ui, ChessContextMenuAction::ManageBans);
         },
-        { .tooltip = "管理已見角色的永久封禁；括號內為剩餘名額", .icon = Icon::Ban });
-    UiRect utilities{ 24, 14, w_ - 48, 44 };
-    const auto systemFrame = UiGeometry::takeRight(utilities, 44, 6);
-    const auto collapseFrame = UiGeometry::takeRight(utilities, 44, 6);
-    const auto guideFrame = UiGeometry::takeRight(utilities, 44);
+        { .tooltip = "管理已見角色的永久封禁；括號內為剩餘名額", .icon = Icon::Ban, .iconSize = 28 });
+
     button("guide", guideFrame, "", [this]
         {
             clearPointerInteraction();
@@ -2370,20 +2341,6 @@ void ChessPreparationScreen::drawTopmostOverlay()
     for (const auto& target : targets)
         drawChessTermFocus(*target.control);
     auto& pointer = PointerInput::instance();
-    const auto* stageControl = findControl("difficulty");
-    if (pointer.hasMouseHover() && !popoverShield_->getVisible()
-        && stageControl && stageControl->enabled() && stageControl->interaction().hovered)
-    {
-        const auto pos = pointer.logicalPointerUiPosition();
-        for (const auto& preview : stagePreviews_)
-        {
-            const auto& frame = preview.frame;
-            if (!frame.contains(pos)) continue;
-            drawClickableUnderline(frame.x, frame.y + frame.h, frame.w, preview.infoCard.titleColor);
-            drawChessInfoPreview(preview.infoCard, frame);
-            return;
-        }
-    }
     if ((usesKeyboardFocus() || pointer.hasMouseHover()) &&
         drawChessTermPreview(targets, hoverTarget(pointer.logicalPointerUiPosition())))
         return;
