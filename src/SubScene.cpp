@@ -257,6 +257,9 @@ void SubScene::drawBackground()
         sceneH,
     };
     const Rect atmosDstRect{ 0, 0, sceneW, sceneH };
+    auto isHostSprite = [](KysChess::BiomeKitSpriteRef ref) {
+        return ref.pack == KysChess::BiomeKitPack::MountainSect && ref.spriteId == KysChess::SectKitSprite::kSuXinghe;
+    };
 
     auto earth_texture = Engine::getInstance()->getTexture("searth");
     if (biome_kit_plan_)
@@ -309,8 +312,8 @@ void SubScene::drawBackground()
         }
         shadow_casters_.clear();
         auto appendSubCaster = [&](TextureWarpper* tex, int footX, int footY, float scale, std::optional<int> phase,
-            bool clampRootToGround, float contactRadius = 0.0f, float contactOpacity = 0.0f) {
-            if (!tex) return;
+            float opacity, bool actor) {
+            if (!tex || opacity <= 0) return;
             tex->load();
             const int frameIdx = phase
                 ? TextureManager::cyclicFrameIndex(*tex, animTimeSec, *phase)
@@ -328,12 +331,11 @@ void SubScene::drawBackground()
                 static_cast<float>(footX),
                 static_cast<float>(footY),
                 scale,
-                1.0f,
+                opacity,
                 tex->shadowFootprint(frameIdx),
-                contactRadius,
-                contactOpacity,
-                clampRootToGround,
-                0.0f));
+                actor ? 11.0f : 0.0f,
+                actor ? 0.16f : 0.0f,
+                actor));
         };
         for (int sum = -view_sum_region_ - 4; sum <= view_sum_region_ + 20; sum++)
         {
@@ -361,36 +363,30 @@ void SubScene::drawBackground()
                 const bool eventReplacesBuilding = eventKitRef.valid() && (bldgNum == 1233 || bldgNum == 1234);
 
                 const auto& cell = biome_kit_plan_->at(ix, iy);
-                auto isHostSprite = [](KysChess::BiomeKitSpriteRef ref) {
-                    return ref.pack == KysChess::BiomeKitPack::MountainSect
-                        && ref.spriteId == KysChess::SectKitSprite::kSuXinghe;
-                };
                 if (!eventReplacesBuilding)
                 {
                     for (const auto ref : { cell.foregroundPrimary, cell.foregroundSecondary })
                     {
-                        if (!KysChess::BattleAtmosphere::castsSilhouetteShadow(ref)) continue;
-                        const bool isHost = isHostSprite(ref);
+                        const float opacity = atmosphere_.silhouetteOpacity(ref);
+                        if (opacity == 0) continue;
                         appendSubCaster(
-                            resolveKitTexture(ref), p.x, footY, KysChess::kBiomeKitSpriteScale, animPhase, true,
-                            isHost ? 11.0f : 0.0f, isHost ? 0.16f : 0.0f);
+                            resolveKitTexture(ref), p.x, footY, KysChess::kBiomeKitSpriteScale, animPhase, opacity, isHostSprite(ref));
                     }
                 }
                 if (ix == man_x_ && iy == man_y_)
                 {
-                    appendSubCaster(textures->getTexture("smap", calManPic()), p.x, footY, 1.0f, std::nullopt, true, 11.0f, 0.16f);
+                    appendSubCaster(textures->getTexture("smap", calManPic()), p.x, footY, 1.0f, std::nullopt, 1.0f, true);
                 }
                 if (eventNum > 0)
                 {
                     if (kitEventTex)
                     {
-                        const bool isHost = isHostSprite(eventKitRef);
-                        appendSubCaster(kitEventTex, p.x, footY, KysChess::kBiomeKitSpriteScale, animPhase, true,
-                            isHost ? 11.0f : 0.0f, isHost ? 0.16f : 0.0f);
+                        appendSubCaster(kitEventTex, p.x, footY, KysChess::kBiomeKitSpriteScale, animPhase,
+                            atmosphere_.silhouetteOpacity(eventKitRef), isHostSprite(eventKitRef));
                     }
                     else if (!eventKitRef.valid())
                     {
-                        appendSubCaster(textures->getTexture("smap", eventNum), p.x, footY, 1.0f, std::nullopt, true, 11.0f, 0.16f);
+                        appendSubCaster(textures->getTexture("smap", eventNum), p.x, footY, 1.0f, std::nullopt, 1.0f, true);
                     }
                 }
             }
@@ -479,20 +475,15 @@ void SubScene::drawBackground()
                 {
                     renderMouseCursorFloor(p.x, p.y - bh);
                 }
-                std::vector<Color> color_v(4, { 255, 255, 255, 255 });
-                std::vector<float> brightness_v = { 0.0f, 0.0f, 0.0f, 0.0f };
-                const TextureManager::RenderInfo litInfo{
-                    .c = { 255, 255, 255, 255 },
-                    .alpha = 255,
-                    .zoom_x = 1,
-                    .zoom_y = 1,
-                    .angle = 0,
-                    .white = 0,
-                    .color_v = color_v,
-                    .brightness_v = brightness_v,
+                // Sample only occupied cells, at the actual deck or decoration elevation.
+                auto litInfo = [&](int y, KysChess::BiomeKitSpriteRef ref = {}) {
+                    TextureManager::RenderInfo info;
+                    if (!biome_kit_plan_) return info;
+                    const Pointf world{float(p.x + atmosBaseRect.x), 2.0f * (y + atmosBaseRect.y)};
+                    info.c = atmosphere_.spriteLight(world, info.c, !ref.valid() || isHostSprite(ref));
+                    if (ref.valid()) info.animationPhase = ix * 3 + iy * 5;
+                    return info;
                 };
-                TextureManager::RenderInfo kitLitInfo = litInfo;
-                kitLitInfo.animationPhase = ix * 3 + iy * 5;
 
                 auto event = submap_info_ ? submap_info_->Event(ix, iy) : nullptr;
                 const int event_num = event ? (event->CurrentPic / 2) : 0;
@@ -509,27 +500,27 @@ void SubScene::drawBackground()
                     for (const auto ref : {cell.foregroundPrimary, cell.foregroundSecondary})
                     {
                         if (auto* texture = resolveKitTexture(ref))
-                            renderKitSprite(texture, p.x, p.y - bh, kitLitInfo);
+                            renderKitSprite(texture, p.x, p.y - bh, litInfo(p.y - bh, ref));
                     }
                 }
                 else if (!biome_kit_plan_ && num > 0)
                 {
-                    textures->renderTexture("smap", num, p.x, p.y - bh, litInfo);
+                    textures->renderTexture("smap", num, p.x, p.y - bh);
                 }
                 if (ix == man_x_ && iy == man_y_)
                 {
                     man_pic_ = calManPic();
-                    textures->renderTexture("smap", man_pic_, p.x, p.y - bh, litInfo);
+                    textures->renderTexture("smap", man_pic_, p.x, p.y - bh, litInfo(p.y - bh));
                 }
                 if (event_num > 0)
                 {
                     if (kitEventTex)
                     {
-                        renderKitSprite(kitEventTex, p.x, p.y - bh, kitLitInfo);
+                        renderKitSprite(kitEventTex, p.x, p.y - bh, litInfo(p.y - bh, eventKitRef));
                     }
                     else if (!eventKitRef.valid())
                     {
-                        textures->renderTexture("smap", event_num, p.x, p.y - bh, litInfo);
+                        textures->renderTexture("smap", event_num, p.x, p.y - bh, litInfo(p.y - bh));
                     }
                 }
                 // Decorations always render after actors and events to preserve original depth ordering.
@@ -542,11 +533,11 @@ void SubScene::drawBackground()
                         : nullptr;
                     if (decoKitTex)
                     {
-                        renderKitSprite(decoKitTex, p.x, decoY, kitLitInfo);
+                        renderKitSprite(decoKitTex, p.x, decoY, litInfo(decoY, biome_kit_plan_->at(ix, iy).decoration));
                     }
                     else if (!biome_kit_plan_)
                     {
-                        textures->renderTexture("smap", num, p.x, decoY, litInfo);
+                        textures->renderTexture("smap", num, p.x, decoY);
                     }
                 }
             }

@@ -24,6 +24,17 @@ public:
     KysChess::BattleAtmospherePreset preset() const { return profile_.preset; }
     const KysChess::BattleSunLight& sunLight() const { return profile_.sun; }
     void setSunLight(KysChess::BattleSunLight sun) { profile_.sun = sun; }
+    float silhouetteOpacity(KysChess::BiomeKitSpriteRef ref) const
+    {
+        return KysChess::BattleAtmosphere::silhouetteOpacity(ref, profile_);
+    }
+    bool hasCloudShadows() const { return !cloud_rgba_.empty(); }
+    SDL_FColor cloudLight(Pointf world, float opacity) const { return clouds_.sample(cloud_rgba_, world, opacity); }
+    Color spriteLight(Pointf world, Color base, bool actor) const
+    {
+        const float shade = actor && shadow_key_ ? shade_.sample(world) : 0.0f;
+        return KysChess::BattleAtmosphere::applySpriteLight(base, cloudLight(world, 1.0f), shade, shadow_tint_);
+    }
     void invalidateShadows()
     {
         shadow_key_.reset();
@@ -51,6 +62,7 @@ public:
         if (shadow_key_ == key) return false;
         KysChess::BattleAtmosphere::buildCastShadows(*plan, profile_, cameraCell, viewWidthRegion,
             viewSumRegion, cast_shadows_, buildingHeights, heightPixelScale, layout);
+        shade_.rebuild(cast_shadows_, profile_);
         shadow_key_ = key;
         return true;
     }
@@ -79,7 +91,7 @@ public:
     // Returns true when the last ground-lighting pass composited real silhouette shadows via shadow_buffer_tex_.
     bool usesSilhouetteShadows() const { return shadow_buffer_active_; }
 
-    // Draws multiplicative cloud shadows and biome weather particles (optionally clipped to map bounds).
+    // Only airborne effects belong above sprites and combat lights.
     void drawSceneOverlay(
         Engine* engine,
         int viewW,
@@ -125,6 +137,10 @@ private:
         bool operator==(const ShadowKey&) const = default;
     };
     std::optional<ShadowKey> shadow_key_;
+    KysChess::BattleShadeField shade_;
+    KysChess::BattleCloudLayer clouds_;
+    std::vector<std::uint8_t> cloud_rgba_;
+    SDL_Color shadow_tint_{};
     std::vector<KysChess::BattleCastShadow> cast_shadows_;
     std::vector<KysChess::BattleGroundQuad> ground_quads_;
     std::vector<SDL_Vertex> vertices_;

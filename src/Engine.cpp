@@ -843,12 +843,13 @@ void Engine::renderNormalizedTextureMesh(Texture* texture, std::span<const FPoin
     ++render_times_;
 }
 
-void Engine::renderColoredMesh(std::span<const SDL_Vertex> vertices, std::span<const int> indices)
+void Engine::renderColoredMesh(std::span<const SDL_Vertex> vertices, std::span<const int> indices, BlendMode blend)
 {
     if (vertices.empty()) return;
-    SDL_SetRenderDrawBlendMode(renderer_, SDL_BLENDMODE_BLEND);
+    SDL_SetRenderDrawBlendMode(renderer_, static_cast<SDL_BlendMode>(blend));
     SDL_RenderGeometry(renderer_, nullptr, vertices.data(), static_cast<int>(vertices.size()),
         indices.data(), static_cast<int>(indices.size()));
+    if (blend != BLENDMODE_BLEND) SDL_SetRenderDrawBlendMode(renderer_, SDL_BLENDMODE_BLEND);
     ++render_times_;
 }
 

@@ -1310,8 +1310,10 @@ def crop_scale_shadow(
     ay = pad + int(round(target_h * ay_frac))
     sh = Image.new("RGBA", (cw_out, ch_out), (0, 0, 0, 0))
     draw = ImageDraw.Draw(sh)
-    draw.ellipse((ax - srx + 4 * scale, ay - sry + 2 * scale, ax + srx + 4 * scale, ay + sry + 2 * scale), fill=(18, 14, 12, 92))
-    sh = sh.filter(ImageFilter.GaussianBlur(radius=4.0 * scale))
+    # Only bake a small, neutral contact. The moving sun supplies direction and cast length.
+    rx, ry = round(0.74 * srx), round(0.66 * sry)
+    draw.ellipse((ax - rx, ay - ry, ax + rx, ay + ry), fill=(18, 18, 24, 46))
+    sh = sh.filter(ImageFilter.GaussianBlur(radius=2.5 * scale))
     base_im.alpha_composite(sh)
     base_im.alpha_composite(im_scaled, (pad, pad))
 

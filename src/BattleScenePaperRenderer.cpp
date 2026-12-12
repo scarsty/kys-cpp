@@ -272,6 +272,10 @@ void BattleScenePaperRenderer::resetSky()
 void BattleScenePaperRenderer::invalidateGroundCache()
 {
     paper_ground_grid_.positions.clear();
+    paper_ground_grid_.uv.clear();
+    paper_ground_grid_.alpha.clear();
+    paper_ground_grid_.receivers.clear();
+    paper_ground_grid_.indices.clear();
     paper_fog_grid_.clear();
     paper_fog_alpha_.clear();
     paper_fog_stride_ = 0;
@@ -701,13 +705,15 @@ void BattleScenePaperRenderer::renderPaperGroundMesh(const Camera& camera, Textu
     }
     auto& vertices = paper_mesh_batch_.vertices;
     vertices.clear();
-    projectVisibleGroundTiles(camera, grid.positions, grid.stride, paper_mesh_destination_, paper_mesh_indices_,
+    grid.receivers.clear();
+    projectVisibleGroundTiles(camera, grid.positions, grid.stride, paper_mesh_destination_, grid.indices,
         [&](int index, float depth) {
             const float fade = smoothStep(grid.horizonFadeStart, grid.horizonFadeEnd, depth);
             const float a = std::min(grid.alpha[index], 1.0f - fade);
+            grid.receivers.push_back({paper_mesh_destination_.back(), grid.positions[index], a});
             vertices.push_back({paper_mesh_destination_.back(), {1.0f, 1.0f, 1.0f, a}, grid.uv[index]});
         });
-    Engine::getInstance()->renderTexturedGeometry(texture, vertices, paper_mesh_indices_);
+    Engine::getInstance()->renderTexturedGeometry(texture, vertices, grid.indices);
     vertices.clear();
 }
 
@@ -1135,7 +1141,7 @@ void BattleScenePaperRenderer::updatePaperBuildings(const Context& ctx, Point ca
                 {
                     const auto center = ctx.battleMap.pos45To90(ix, iy);
                     const Pointf halfSpan{ TILE_W * 0.5f, TILE_W * 0.5f, 0.0f };
-                    const Pointf height{ 0.0f, 0.0f, tex->h * KysChess::kBiomeKitSpriteScale };
+                    const Pointf height{ 0.0f, 0.0f, KysChess::RiversideKitSprite::kPaperRailHeight };
                     const auto origin = tex->sourceOrigin();
                     const float right = origin.x + tex->w;
                     const float bottom = origin.y + tex->h;
@@ -1145,6 +1151,7 @@ void BattleScenePaperRenderer::updatePaperBuildings(const Context& ctx, Point ca
                         center + halfSpan, center - halfSpan };
                     sprite.source = { origin, FPoint{right, origin.y}, FPoint{right, bottom}, FPoint{origin.x, bottom} };
                     sprite.sortAnchor = center + height * 0.5f;
+                    sprite.color = BattleSceneRenderMath::paperWallFaceTint(center - halfSpan, center + halfSpan, sun.direction());
                     sprite.hasQuad = true;
                     sprite.usePerspectiveMesh = true;
                     paper_static_sprites_.push_back(sprite);
@@ -1240,7 +1247,7 @@ void BattleScenePaperRenderer::updatePaperBuildings(const Context& ctx, Point ca
                 sprite.sortAnchor = anchor + Pointf{ 0, 18, 0 };
                 sprite.usePerspectiveMesh = true;
                 sprite.animationPhase = ix * 3 + iy * 5;
-                sprite.castsSilhouette = KysChess::BattleAtmosphere::castsSilhouetteShadow(kitCell.foregroundPrimary);
+                sprite.silhouetteOpacity = ctx.atmosphere.silhouetteOpacity(kitCell.foregroundPrimary);
                 paper_static_sprites_.push_back(sprite);
             }
         }
@@ -1341,21 +1348,21 @@ void BattleScenePaperRenderer::draw(const Context& ctx, std::pmr::memory_resourc
         auto* rawTex = tex->getTexture(frameIdx);
         if (!rawTex) return;
         const Rect src = tex->sourceRect(frameIdx);
-        const float scaledW = static_cast<float>(tex->w) * scale;
-        const float scaledH = static_cast<float>(tex->h) * scale;
-        const auto bounds = tex->alphaBounds();
-        const float contentW = bounds ? static_cast<float>(bounds->w) * scale : scaledW;
-        const float contentH = bounds ? static_cast<float>(bounds->h) * scale : scaledH;
-        const float top = BattleSceneRenderMath::groundedSilhouetteTop(static_cast<float>(tex->dy), scale, bounds);
+        const auto bounds = BattleSceneRenderMath::paperSilhouetteBounds(src, tex->alphaBounds(),
+            clampRootToGround ? &tex->shadowFootprint(frameIdx) : nullptr);
+        const Rect crop = bounds.value_or(Rect{0, 0, src.w, src.h});
+        const float contentW = crop.w * scale, contentH = crop.h * scale;
+        const float left = crop.x * scale - tex->dx;
+        const float top = BattleSceneRenderMath::groundedSilhouetteTop(float(tex->dy), scale, bounds) - crop.y * scale;
         paper_shadow_casters_.push_back({
             .texture = rawTex,
-            .srcRect = SDL_Rect{ src.x, src.y, src.w, src.h },
+            .srcRect = SDL_Rect{ src.x + crop.x, src.y + crop.y, crop.w, crop.h },
             .anchor = anchor,
             .paperRight = paperRight,
-            .left = -static_cast<float>(tex->dx),
-            .right = scaledW - static_cast<float>(tex->dx),
+            .left = left,
+            .right = left + contentW,
             .top = top,
-            .bottom = top - scaledH,
+            .bottom = top - contentH,
             .opacity = opacity,
             .contactRadius = contactRadius,
             .contentW = contentW,
@@ -1366,12 +1373,12 @@ void BattleScenePaperRenderer::draw(const Context& ctx, std::pmr::memory_resourc
     };
     for (const auto& sprite : paper_static_sprites_)
     {
-        if (!sprite.castsSilhouette || !sprite.tex) continue;
+        if (sprite.silhouetteOpacity == 0 || !sprite.tex) continue;
         appendPaperCaster(
             sprite.tex,
             sprite.anchor,
             sprite.spriteScale,
-            static_cast<float>(sprite.alpha) / 255.0f,
+            sprite.silhouetteOpacity * sprite.alpha / 255.0f,
             sprite.animationPhase, 0.0f, 0.0f, true);
     }
     for (const auto& actor : preparedActors)
@@ -1387,6 +1394,18 @@ void BattleScenePaperRenderer::draw(const Context& ctx, std::pmr::memory_resourc
         {}, 0, KysChess::BattleShadowLayout::Paper25D);
     ctx.atmosphere.drawPaperGroundLighting(
         engine, &ctx.battleMap.biomeKitPlan(), camera, sceneW, sceneH, atmosphereTimeSec, paper_shadow_casters_);
+
+    // Reuse the terrain projection and its horizon fade, but never bake moving clouds into the cache.
+    const auto& grid = paper_ground_grid_;
+    if (ctx.atmosphere.hasCloudShadows() && !grid.indices.empty())
+    {
+        auto& vertices = paper_mesh_batch_.vertices;
+        vertices.clear();
+        for (const auto& p : grid.receivers)
+            vertices.push_back({p.screen, ctx.atmosphere.cloudLight(p.world, p.opacity), {}});
+        engine->renderColoredMesh(vertices, grid.indices, BLENDMODE_MOD);
+        vertices.clear();
+    }
 
     for (const auto& area : ctx.areaEffects.areas)
     {
@@ -1611,10 +1630,14 @@ void BattleScenePaperRenderer::draw(const Context& ctx, std::pmr::memory_resourc
         const float scaledH = static_cast<float>(sprite.tex->h) * sprite.spriteScale;
         const float left = -static_cast<float>(sprite.tex->dx);
         const float right = scaledW - static_cast<float>(sprite.tex->dx);
-        const float top = (sprite.isRoleSprite && sprite.rot == 0 && !sprite.faceCamera)
-            ? BattleSceneRenderMath::groundedSilhouetteTop(
-                static_cast<float>(sprite.tex->dy), sprite.spriteScale, sprite.tex->alphaBounds())
-            : static_cast<float>(sprite.tex->dy);
+        float top = static_cast<float>(sprite.tex->dy);
+        const bool prop = sprite.silhouetteOpacity > 0;
+        if (prop || (sprite.isRoleSprite && sprite.rot == 0 && !sprite.faceCamera))
+        {
+            const auto bounds = BattleSceneRenderMath::paperSilhouetteBounds(sprite.tex->sourceRect(frameIdx),
+                sprite.tex->alphaBounds(), prop ? &sprite.tex->shadowFootprint(frameIdx) : nullptr);
+            top = BattleSceneRenderMath::groundedSilhouetteTop(top, sprite.spriteScale, bounds);
+        }
         const float bottom = top - scaledH;
         auto localPoint = [&](float x, float z)
         {
@@ -1739,6 +1762,9 @@ void BattleScenePaperRenderer::draw(const Context& ctx, std::pmr::memory_resourc
         auto& sprite = sprites[index];
         if (fogActive && !sprite.isRoleSprite && sprite.unitId < 0 && !sprite.faceCamera)
             sprite.color = fog.spriteLight(sprite.sortAnchor, sprite.color);
+        if (!sprite.faceCamera && !sprite.white)
+            sprite.color = ctx.atmosphere.spriteLight(sprite.hasQuad ? sprite.sortAnchor : sprite.anchor,
+                sprite.color, sprite.isRoleSprite);
         renderPaperTexture(sprite, index);
     }
     flushPaperMeshBatch();

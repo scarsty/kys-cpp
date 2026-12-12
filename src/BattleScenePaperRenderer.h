@@ -119,7 +119,7 @@ private:
         bool isRoleSprite{};
         std::uint8_t white{};
         std::optional<int> animationPhase;
-        bool castsSilhouette{};
+        float silhouetteOpacity{};
     };
 
     struct PaperMeshBatch
@@ -146,6 +146,9 @@ private:
         std::vector<Pointf> positions;
         std::vector<FPoint> uv;
         std::vector<float> alpha;
+        struct Receiver { FPoint screen; Pointf world; float opacity; };
+        std::vector<Receiver> receivers;
+        std::vector<int> indices;
     };
 
     void drawPaperGround(const Context& ctx, const Camera& camera, Texture* texture);

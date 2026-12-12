@@ -2,6 +2,7 @@
 #define KYS_SRC_BATTLE_ATMOSPHERE_H
 
 #include "BiomeKit.h"
+#include "Color.h"
 #include "Point.h"
 #include "TextureUpload.h"
 
@@ -131,6 +132,29 @@ struct BattleCastShadow
     // A shoulder can meet a blocker at different distances along its two boundary rays.
     float tipScale0 = 1.0f;
     float tipScale1 = 1.0f;
+    bool canopy{};
+};
+
+// A coarse, world-anchored receiver mask. Only architecture and tree canopies
+// contribute, never a fighter's own silhouette or the contact under its feet.
+class BattleShadeField
+{
+public:
+    void rebuild(std::span<const BattleCastShadow> shadows, const BattleAtmosphereProfile& profile);
+    float sample(Pointf world) const;
+
+private:
+    std::vector<float> coverage_;
+};
+
+// The Classic ground, projected Paper terrain and sprite anchors all use the same cloud phase.
+struct BattleCloudLayer
+{
+    static constexpr float width = 920.0f;
+    static constexpr float height = 540.0f;
+    SDL_FPoint scroll{};
+    SDL_FColor tint{1, 1, 1, 1};
+    SDL_FColor sample(std::span<const std::uint8_t> rgba, Pointf world, float opacity = 1.0f) const;
 };
 
 // Terrain-clamped world-space ground quad shared by Classic 2D and Paper 2.5D projection.
@@ -141,6 +165,7 @@ struct BattleGroundQuad
     std::array<float, 4> u{};
     std::array<float, 4> v{};
     SDL_FColor color{};
+    float topAlphaScale = 1.0f;
 };
 
 // Classic 2D sprite caster projected as a real sheared ground silhouette into the non-stacking shadow buffer.
@@ -189,6 +214,7 @@ struct PaperClipVertex
     float u{};
     float v{};
     float depth{};
+    float alphaScale = 1.0f;
 };
 
 // Zero-allocation Sutherland-Hodgman clip of a 3D quad against linear depth >= clipDepth with exact linear 3D UV interpolation.
@@ -240,6 +266,7 @@ inline std::size_t clipQuadToNearPlane(
                 a.u + (b.u - a.u) * t,
                 a.v + (b.v - a.v) * t,
                 clipDepth,
+                std::lerp(a.alphaScale, b.alphaScale, t),
             };
         }
     }
@@ -498,7 +525,9 @@ public:
     static SDL_Color computeDynamicShadowTint(
         const BattleAtmosphereProfile& profile,
         float sunlightFactor);
-    static bool castsSilhouetteShadow(BiomeKitSpriteRef ref);
+    static float silhouetteOpacity(BiomeKitSpriteRef ref, const BattleAtmosphereProfile& profile);
+    static Color applySpriteLight(Color base, SDL_FColor cloud, float shade, SDL_Color shadowTint);
+    static BattleCloudLayer cloudLayer(const BattleAtmosphereProfile& profile, double timeSeconds, float cover);
 
     // Scans the visible grid once per camera cell / viewport change and collects directional ground cast shadows.
     static void buildCastShadows(
@@ -537,7 +566,7 @@ public:
         const SpriteShadowFootprint& footprint,
         float contactRadius = 0.0f,
         float contactOpacity = 0.0f,
-        bool clampRootToGround = true,
+        bool animatedActor = false,
         float altitude = 0.0f);
 
     // Projects a real Classic 2D sprite silhouette onto the ground plane into the non-stacking shadow buffer.
@@ -666,6 +695,7 @@ public:
                     q.u[0] * w00 + q.u[1] * w10 + q.u[2] * w11 + q.u[3] * w01,
                     q.v[0] * w00 + q.v[1] * w10 + q.v[2] * w11 + q.v[3] * w01,
                     depthOfPoint(wp),
+                    std::lerp(q.topAlphaScale, 1.0f, t),
                 };
             };
 
@@ -727,7 +757,9 @@ public:
                     const int base = static_cast<int>(vertices.size());
                     for (std::size_t k = 0; k < outCount; ++k)
                     {
-                        vertices.push_back({ screen[k], q.color, { polygon[k].u, polygon[k].v } });
+                        auto color = q.color;
+                        color.a *= polygon[k].alphaScale;
+                        vertices.push_back({ screen[k], color, { polygon[k].u, polygon[k].v } });
                     }
                     for (std::size_t k = 1; k + 1 < outCount; ++k)
                     {
@@ -741,12 +773,11 @@ public:
     }
 
     static void appendCloudShadowGeometry(
-        const BattleAtmosphereProfile& profile,
+        const BattleCloudLayer& layer,
         float viewW,
         float viewH,
         float worldOriginX,
         float worldOriginY,
-        double timeSeconds,
         std::vector<SDL_Vertex>& vertices,
         std::vector<int>& indices);
 

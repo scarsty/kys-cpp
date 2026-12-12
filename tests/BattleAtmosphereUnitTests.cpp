@@ -502,6 +502,163 @@ TEST_CASE("BattleAtmosphere ground lighting stays clamped inside the 64x64 terra
     }
 }
 
+TEST_CASE("Receiver shade follows clipped elevated walls and canopies without self-darkening", "[chess][atmosphere]")
+{
+    const BattleAtmosphereProfile profile;
+    auto world = [](float x, float y, float z = 0.f) { return Pointf{36 * (64 + x - y), 36 * (x + y), z}; };
+    const BattleCastShadow wall{.shape = BattleShadowShape::WallStrip, .edgeX0 = 10, .edgeY0 = 10,
+        .edgeX1 = 12, .edgeY1 = 10, .castDy = 4, .elevationPx = 36, .alpha = profile.tallWallShadowAlpha,
+        .tipScale0 = 0.25f, .tipScale1 = 1.0f};
+    const BattleCastShadow tree{.gridX = 20, .gridY = 20, .halfGridX = 1, .halfGridY = 1,
+        .alpha = profile.treeShadowAlpha, .canopy = true};
+    const BattleCastShadow prop{.gridX = 30, .gridY = 30, .halfGridX = 1, .halfGridY = 1, .alpha = profile.propShadowAlpha};
+    BattleShadeField field;
+    field.rebuild(std::array{wall, wall, tree, tree, prop}, profile);
+    CHECK(field.sample(world(10, 9)) == 1);
+    CHECK(field.sample(world(9.25f, 11)) == 0);
+    const float inside = field.sample(world(10.75f, 11));
+    CHECK(inside > 0.5f);
+    CHECK(inside < 0.75f);
+    CHECK(field.sample(world(10.75f, 11, 48)) == inside * 0.5f);
+    CHECK(field.sample(world(10.75f, 11, 96)) == 0);
+    const float canopy = field.sample(world(20, 20));
+    CHECK(canopy > 0.4f);
+    CHECK(canopy < 0.7f);
+    CHECK(field.sample(world(20.875f, 20)) > 0);
+    CHECK(field.sample(world(20.875f, 20)) < canopy);
+    CHECK(field.sample(world(30, 30)) == 0);
+    field.rebuild({}, profile);
+    CHECK(field.sample(world(10, 9)) == 0);
+    const auto tint = BattleAtmosphere::computeDynamicShadowTint(profile, 1);
+    const auto shaded = BattleAtmosphere::applySpriteLight({255, 255, 255, 92}, {1, 1, 1, 1}, 1, tint);
+    CHECK(shaded.r >= 198);
+    CHECK(shaded.r < 218);
+    CHECK(shaded.r < shaded.g);
+    CHECK(shaded.g < shaded.b);
+    CHECK(shaded.a == 92);
+}
+
+TEST_CASE("Cloud projection agrees at world anchors, tile seams and the transparent horizon", "[chess][atmosphere]")
+{
+    const BattleAtmosphereProfile profile;
+    const auto layer = BattleAtmosphere::cloudLayer(profile, 13.25, 0.75f);
+    const auto rgba = BattleAtmosphere::generateCloudShadowRgba(profile);
+    const Pointf p{layer.scroll.x, 2 * layer.scroll.y};
+    const auto a = layer.sample(rgba, p);
+    const auto b = layer.sample(rgba, p + Pointf{BattleCloudLayer::width, -2 * BattleCloudLayer::height});
+    CHECK(a.r == b.r);
+    CHECK(a.g == b.g);
+    CHECK(a.b == b.b);
+    CHECK(a.r < 1);
+    CHECK(layer.sample(rgba, p, 0).r == 1);
+    CHECK(layer.sample({}, p).r == 1);
+    const auto color = BattleAtmosphere::applySpriteLight({220, 100, 50, 72}, a, 0, {});
+    CHECK(color.r == std::lround(220 * a.r));
+    CHECK(color.a == 72);
+    const auto sanctum = BattleAtmosphere::profileForSubMap(53, BiomeThemeOverride::SanctumGauntlet, true);
+    CHECK_FALSE(sanctum.enableCloudShadows);
+    CHECK_FALSE(sanctum.enableDynamicWeatherCycle);
+    CHECK(sanctum.sunShaftCount == 0);
+    CHECK(sanctum.aerialRayCount == 0);
+    CHECK(sanctum.enableCavernTorches);
+    ChessBattlefieldDefinition cave;
+    cave.biomeArchetype = ChessBattlefieldBiomeArchetype::MountainCave;
+    const auto winter = BattleAtmosphere::profileForBattlefield(cave, BiomeThemeOverride::SnowPeak, true);
+    CHECK(winter.preset == BattleAtmospherePreset::TreasureCavern);
+    CHECK(winter.weather == BattleWeatherKind::CavernDust);
+}
+
+TEST_CASE("Paper rails cast from the face center and shore props use the prop weight", "[chess][atmosphere]")
+{
+    BattleAtmosphereProfile profile;
+    BiomeKitScenePlan plan;
+    plan.cells.resize(BiomeKitScenePlan::kCellCount);
+    auto& cell = plan.at(16, 18);
+    cell.foregroundPrimary = {BiomeKitPack::MountainSect, SectKitSprite::kWoodFenceBase + 10};
+    cell.paperRail = {BiomeKitPack::Riverside, RiversideKitSprite::kPaperRailBase + 10};
+    std::vector<BattleCastShadow> shadows;
+    BattleAtmosphere::buildCastShadows(plan, profile, {16, 18}, 4, 4, shadows, {}, 0, BattleShadowLayout::Paper25D);
+    REQUIRE(shadows.size() == 1);
+    const auto& s = shadows.front();
+    CHECK(s.edgeX0 == 15.5f);
+    CHECK(s.edgeX1 == 16.5f);
+    CHECK(s.edgeY0 == 18);
+    CHECK(s.edgeY1 == 18);
+    CHECK(s.castDx == profile.sun.gridShadow(52).x);
+    CHECK(s.alpha == profile.lowWallShadowAlpha);
+    std::vector<BattleGroundQuad> mask;
+    BattleAtmosphere::buildCastShadowQuads(shadows, profile, mask, 0.5f, true, true);
+    REQUIRE(mask.size() == 1);
+    CHECK(mask.front().color.a == float(profile.lowWallShadowAlpha) / profile.tallWallShadowAlpha);
+    for (int i = 0; i < 4; ++i)
+        CHECK(BattleAtmosphere::silhouetteOpacity({BiomeKitPack::Riverside, RiversideKitSprite::kShorePropBase + i}, profile)
+            == float(profile.propShadowAlpha) / profile.tallWallShadowAlpha);
+    CHECK(BattleAtmosphere::silhouetteOpacity(cell.paperRail, profile) == 0);
+}
+
+TEST_CASE("Classic fighter pivots ignore changing foot hulls, unlike sloped scenery", "[chess][atmosphere]")
+{
+    for (float offset : {3.5f, -33.f})
+    {
+        SpriteShadowFootprint fp{{0, 10, 84, 87}, 40 + offset, 82, 0.5f, true};
+        const auto actor = BattleAtmosphere::makeClassicSilhouetteCaster(nullptr, {0, 0, 90, 110},
+            90, 110, 40, 106, 200, 300, 1, 1, fp, 11, 0.16f, true);
+        CHECK(actor.footX == 200);
+        CHECK(actor.footY == 291);
+        CHECK(actor.groundSlope == 0);
+    }
+}
+
+TEST_CASE("Paper cast gradients survive near plane clipping", "[chess][atmosphere]")
+{
+    const BattleGroundQuad q{.wx = {10, 50, 50, 10}, .wy90 = {0, 0, 40, 40}, .v = {0, 0, 1, 1},
+        .color = {0, 0, 0, 0.8f}, .topAlphaScale = 0.55f};
+    std::vector<SDL_Vertex> vertices;
+    std::vector<int> indices;
+    BattleAtmosphere::appendPaperGroundQuads(std::span(&q, 1), 0, 20, 100, 100,
+        [](Pointf p) { return p.y; }, [](Pointf p) { return p; }, vertices, indices, 1);
+    REQUIRE(vertices.size() == 4);
+    for (const auto& v : vertices)
+        CHECK(std::abs(v.color.a - std::lerp(0.44f, 0.8f, v.tex_coord.y)) < 1e-5f);
+}
+
+TEST_CASE("Contact follows the Paper stance and canopy shade moves out in low sunlight", "[chess][atmosphere]")
+{
+    BattlePaperSilhouetteCaster caster{.anchor = {100, 200, 0}, .paperRight = {0, 1, 0}, .contactRadius = 15, .contactOpacity = 0.22f};
+    const auto contact = BattleAtmosphere::paperContactShadow(caster);
+    CHECK(contact.wy90[0] < 184);
+    CHECK(contact.wy90[1] > 216);
+    CHECK(std::abs(contact.wx[0] - 100) < 12);
+    CHECK(contact.color.a == 0.22f);
+    BiomeKitScenePlan plan;
+    plan.cells.resize(BiomeKitScenePlan::kCellCount);
+    plan.at(32, 32).foregroundPrimary = {BiomeKitPack::SharedNature, NatureKitSprite::kTreePine};
+    BattleAtmosphereProfile profile;
+    profile.sun = {225, 27};
+    std::vector<BattleCastShadow> shadows;
+    BattleAtmosphere::buildCastShadows(plan, profile, {32, 32}, 5, 5, shadows, {}, 0, BattleShadowLayout::Paper25D);
+    REQUIRE(shadows.size() == 1);
+    BattleShadeField field;
+    field.rebuild(shadows, profile);
+    const auto ray = profile.sun.worldShadowPerZ();
+    const Pointf root{2304, 2304};
+    CHECK(field.sample(root) < 0.05f);
+    CHECK(field.sample(root + Pointf{ray.x, ray.y} * 140.f) > 0.5f);
+}
+
+TEST_CASE("Cloud shadows skip empty clipped ground regions", "[chess][atmosphere]")
+{
+    std::vector<SDL_Vertex> vertices;
+    std::vector<int> indices;
+    for (const float extent : {0.f, -1.f})
+    {
+        BattleAtmosphere::appendCloudShadowGeometry({}, extent, 720, 100, 50, vertices, indices);
+        BattleAtmosphere::appendCloudShadowGeometry({}, 1280, extent, 100, 50, vertices, indices);
+    }
+    CHECK(vertices.empty());
+    CHECK(indices.empty());
+}
+
 TEST_CASE("BattleAtmosphere wraps each effect continuously past 10 hours with no clock-reset jump", "[chess][atmosphere]")
 {
     const auto profile = BattleAtmosphere::profileForBattlefield(23);
@@ -509,11 +666,13 @@ TEST_CASE("BattleAtmosphere wraps each effect continuously past 10 hours with no
     // Cloud shadow phase across 36,000 s (10 h) must advance smoothly by ~2.8 px over 0.2 s, never jumping by 760 px.
     std::vector<SDL_Vertex> vA, vB;
     std::vector<int> iA, iB;
-    BattleAtmosphere::appendCloudShadowGeometry(profile, 1280.0f, 720.0f, 100.0f, 50.0f, 35999.9, vA, iA);
-    BattleAtmosphere::appendCloudShadowGeometry(profile, 1280.0f, 720.0f, 100.0f, 50.0f, 36000.1, vB, iB);
+    const auto layerA = BattleAtmosphere::cloudLayer(profile, 35999.9, 0.5f);
+    const auto layerB = BattleAtmosphere::cloudLayer(profile, 36000.1, 0.5f);
+    BattleAtmosphere::appendCloudShadowGeometry(layerA, 1280.0f, 720.0f, 100.0f, 50.0f, vA, iA);
+    BattleAtmosphere::appendCloudShadowGeometry(layerB, 1280.0f, 720.0f, 100.0f, 50.0f, vB, iB);
     REQUIRE_FALSE(vA.empty());
     REQUIRE_FALSE(vB.empty());
-    const float cloudDeltaX = vB[0].position.x - vA[0].position.x;
+    const float cloudDeltaX = (vA[0].tex_coord.x - vB[0].tex_coord.x) * BattleCloudLayer::width;
     const float wrappedCloudDelta = std::fmod(cloudDeltaX + 920.0f + 460.0f, 920.0f) - 460.0f;
     CHECK(std::abs(wrappedCloudDelta - (profile.cloudScrollX * 0.2f)) < 0.05f);
 
@@ -995,19 +1154,20 @@ TEST_CASE("BattleAtmosphere non-stacking silhouette shadows, dynamic shadow tint
 
     // 2. Silhouette caster classification includes all 7 bamboo variants, waving banners, cauldrons, dummy, and furniture;
     // excludes walls, fences, and flat ground clutter.
-    CHECK(BattleAtmosphere::castsSilhouetteShadow({ BiomeKitPack::SharedNature, NatureKitSprite::kTreeBamboo }));
+    auto casts = [&](BiomeKitSpriteRef ref) { return BattleAtmosphere::silhouetteOpacity(ref, sunnyProfile) > 0; };
+    CHECK(casts({ BiomeKitPack::SharedNature, NatureKitSprite::kTreeBamboo }));
     for (int id = NatureKitSprite::kTreeBambooArch; id <= NatureKitSprite::kTreeBambooBushFlip; ++id)
     {
-        CHECK(BattleAtmosphere::castsSilhouetteShadow({ BiomeKitPack::SharedNature, id }));
+        CHECK(casts({ BiomeKitPack::SharedNature, id }));
     }
-    CHECK(BattleAtmosphere::castsSilhouetteShadow({ BiomeKitPack::MountainSect, SectKitSprite::kWarBanner }));
-    CHECK(BattleAtmosphere::castsSilhouetteShadow({ BiomeKitPack::MountainSect, SectKitSprite::kWarBannerFlip }));
-    CHECK(BattleAtmosphere::castsSilhouetteShadow({ BiomeKitPack::MountainSect, SectKitSprite::kTrainingDummy }));
-    CHECK(BattleAtmosphere::castsSilhouetteShadow({ BiomeKitPack::MountainSect, SectKitSprite::kBronzeCauldron }));
-    CHECK(BattleAtmosphere::castsSilhouetteShadow({ BiomeKitPack::MountainSect, SectKitSprite::kStoneGoTable }));
-    CHECK_FALSE(BattleAtmosphere::castsSilhouetteShadow({ BiomeKitPack::MountainSect, SectKitSprite::kBambooWallBase + 5 }));
-    CHECK_FALSE(BattleAtmosphere::castsSilhouetteShadow({ BiomeKitPack::SharedNature, NatureKitSprite::kGroundGrassBase }));
-    CHECK_FALSE(BattleAtmosphere::castsSilhouetteShadow({ BiomeKitPack::MountainSect, SectKitSprite::kMeditationCushion }));
+    CHECK(casts({ BiomeKitPack::MountainSect, SectKitSprite::kWarBanner }));
+    CHECK(casts({ BiomeKitPack::MountainSect, SectKitSprite::kWarBannerFlip }));
+    CHECK(casts({ BiomeKitPack::MountainSect, SectKitSprite::kTrainingDummy }));
+    CHECK(casts({ BiomeKitPack::MountainSect, SectKitSprite::kBronzeCauldron }));
+    CHECK(casts({ BiomeKitPack::MountainSect, SectKitSprite::kStoneGoTable }));
+    CHECK_FALSE(casts({ BiomeKitPack::MountainSect, SectKitSprite::kBambooWallBase + 5 }));
+    CHECK_FALSE(casts({ BiomeKitPack::SharedNature, NatureKitSprite::kGroundGrassBase }));
+    CHECK_FALSE(casts({ BiomeKitPack::MountainSect, SectKitSprite::kMeditationCushion }));
 
     // 3. Classic silhouette projection anchors feet at footY and shears head upright-right (above footY) with atlas UVs.
     {
@@ -1045,7 +1205,8 @@ TEST_CASE("BattleAtmosphere non-stacking silhouette shadows, dynamic shadow tint
         CHECK(verts[0].color.r == 0.0f);
         CHECK(verts[0].color.g == 0.0f);
         CHECK(verts[0].color.b == 0.0f);
-        CHECK(std::abs(verts[0].color.a - 0.8f) < 1e-4f);
+        CHECK(std::abs(verts[0].color.a - 0.8f * 0.55f) < 1e-4f);
+        CHECK(std::abs(verts[2].color.a - 0.8f) < 1e-4f);
 
         // Offscreen caster is culled cleanly.
         caster.footX = -500.0f;
@@ -1077,6 +1238,7 @@ TEST_CASE("BattleAtmosphere non-stacking silhouette shadows, dynamic shadow tint
         CHECK(std::abs(quad.wx[3] - 975.0f) < 1e-3f);
         CHECK(std::abs(quad.wy90[3] - 800.0f) < 1e-3f);
         const auto grounded = quad;
+        CHECK(grounded.topAlphaScale == 0.55f);
         caster.anchor.z = 32;
         REQUIRE(BattleAtmosphere::buildPaperSilhouetteQuad(sunnyProfile.sun, caster, false, 200, 400, quad));
         for (int i = 0; i < 4; ++i)
@@ -1089,7 +1251,7 @@ TEST_CASE("BattleAtmosphere non-stacking silhouette shadows, dynamic shadow tint
     }
 
     // 5. Wall-to-wall blocking clips shadow rays before they bleed through a perpendicular partition,
-    // and wallStripsOnly + maskMode omits RadialEllipse blobs while outputting opaque coverage alpha.
+    // and wallStripsOnly + maskMode omits RadialEllipse blobs while retaining relative wall strength.
     {
         ChessBattlefieldDefinition bf;
         bf.id = 8;
@@ -1255,12 +1417,15 @@ TEST_CASE("BattleAtmosphere non-stacking silhouette shadows, dynamic shadow tint
             if (s.shape == BattleShadowShape::WallStrip) ++expectedStrips;
         }
         REQUIRE(static_cast<int>(maskQuads.size()) == expectedStrips);
-        for (const auto& q : maskQuads)
+        std::size_t index = 0;
+        for (const auto& strip : shadows)
         {
+            if (strip.shape != BattleShadowShape::WallStrip) continue;
+            const auto& q = maskQuads[index++];
             CHECK(q.color.r == 0.0f);
             CHECK(q.color.g == 0.0f);
             CHECK(q.color.b == 0.0f);
-            CHECK(std::abs(q.color.a - 1.0f) < 1e-4f);
+            CHECK(std::abs(q.color.a - float(strip.alpha) / profile.tallWallShadowAlpha) < 1e-4f);
         }
     }
 
@@ -2112,6 +2277,34 @@ TEST_CASE("Padded silhouette feet project onto their ground anchor at low sun", 
     };
     CHECK(std::abs(foot(quad.wx) - caster.anchor.x) < 0.001f);
     CHECK(std::abs(foot(quad.wy90) - caster.anchor.y) < 0.001f);
+}
+
+TEST_CASE("Paper props share a solid ground root with their cropped shadows", "[chess][atmosphere]")
+{
+    const Rect src{64, 128, 80, 128};
+    const SpriteShadowFootprint prop{.solidBounds = {8, 6, 64, 92}, .valid = true};
+    const auto crop = BattleSceneRenderMath::paperSilhouetteBounds(src, std::nullopt, &prop);
+    REQUIRE(crop);
+    constexpr float scale = 0.5f;
+    const float top = BattleSceneRenderMath::groundedSilhouetteTop(60, scale, crop);
+    CHECK(top == 49);
+    CHECK(BattleSceneRenderMath::groundedSilhouetteTop(45, scale, crop) == 45);
+    const float shadowTop = top - crop->y * scale;
+    int token{};
+    BattlePaperSilhouetteCaster caster{reinterpret_cast<SDL_Texture*>(&token),
+        {src.x + crop->x, src.y + crop->y, crop->w, crop->h}, {300, 200, 0}, {1, 0, 0},
+        -16, 16, shadowTop, shadowTop - crop->h * scale};
+    caster.clampRootToGround = true;
+    BattleGroundQuad quad;
+    REQUIRE(BattleAtmosphere::buildPaperSilhouetteQuad({90, 25}, caster, false, 256, 256, quad));
+    CHECK((quad.wx[2] + quad.wx[3]) * 0.5f == caster.anchor.x);
+    CHECK(quad.wy90[2] == caster.anchor.y);
+    CHECK(quad.v[2] == (src.y + 98) / 256.f);
+
+    const auto clipped = BattleSceneRenderMath::paperSilhouetteBounds({64, 128, 60, 90}, std::nullopt, &prop);
+    REQUIRE(clipped);
+    CHECK(clipped->x + clipped->w == 60);
+    CHECK(clipped->y + clipped->h == 90);
 }
 
 TEST_CASE("Fallback and mask shadows use the same elevation-dependent color", "[chess][atmosphere]")

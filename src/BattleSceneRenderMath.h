@@ -4,6 +4,7 @@
 #include "BiomeKit.h"
 #include "Engine.h"
 #include "Point.h"
+#include "TextureUpload.h"
 #include "Types.h"
 #include "battle/BattleFacing.h"
 
@@ -21,6 +22,18 @@ namespace BattleSceneRenderMath
 {
 inline constexpr int ClassicActorLightCellSize = 16;
 inline constexpr int PaperActorLightCellSize = 8;
+
+// Use the same frame-local bounds for billboard grounding and shadow projection.
+// Kit props have a Classic pivot offset and a faint painted oval below the solid base.
+inline std::optional<Rect> paperSilhouetteBounds(Rect source, std::optional<Rect> alphaBounds,
+    const SpriteShadowFootprint* prop)
+{
+    if (prop && prop->valid) alphaBounds = prop->solidBounds;
+    const Rect frame{0, 0, source.w, source.h};
+    Rect crop{};
+    if (!alphaBounds || !SDL_GetRectIntersection(&frame, &*alphaBounds, &crop)) return std::nullopt;
+    return crop;
+}
 
 inline float groundedSilhouetteTop(float dy, float scale, const std::optional<Rect>& bounds)
 {
@@ -435,7 +448,7 @@ inline Color paperWallFaceTint(const Pointf& a, const Pointf& b, const Pointf& s
     const float incidence = (edge.y * sunDirection.x - edge.x * sunDirection.y) / std::hypot(edge.x, edge.y);
     const float light = 0.5f + 0.5f * incidence;
     auto channel = [light](float shade, float sun) { return static_cast<uint8_t>(std::lround(std::lerp(shade, sun, light))); };
-    return { channel(205, 255), channel(214, 249), channel(228, 239), 255 };
+    return { channel(178, 255), channel(191, 247), channel(214, 231), 255 };
 }
 
 constexpr PaperWallEdgeSlice computePaperWallEdgeSlice(

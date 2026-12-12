@@ -86,12 +86,14 @@ void BattleAtmosphereRenderer::ensureResources(Engine* engine)
     }
     if (textures_dirty_)
     {
+        cloud_rgba_ = profile_.enableCloudShadows
+            ? KysChess::BattleAtmosphere::generateCloudShadowRgba(profile_) : std::vector<std::uint8_t>{};
         cloud_shadow_tex_ = profile_.enableCloudShadows
             ? createRgbaTexture(
                 engine,
                 KysChess::BattleAtmosphere::kCloudTextureSize,
                 KysChess::BattleAtmosphere::kCloudTextureSize,
-                KysChess::BattleAtmosphere::generateCloudShadowRgba(profile_),
+                cloud_rgba_,
                 BLENDMODE_MOD)
             : TexturePtr{ nullptr, SDL_DestroyTexture };
         textures_dirty_ = false;
@@ -269,9 +271,20 @@ void BattleAtmosphereRenderer::drawGroundLightingShared(
     }
     ensureResources(engine);
 
-    // 1. Non-stacking directional ground shadows (walls + real sprite silhouettes), multiplied once via SDL_BLENDMODE_MOD.
     shadow_buffer_active_ = false;
     const auto dyn = KysChess::BattleAtmosphere::evaluateDynamicState(profile_, timeSeconds);
+    shadow_tint_ = KysChess::BattleAtmosphere::computeDynamicShadowTint(profile_, dyn.sunlightFactor);
+    clouds_ = KysChess::BattleAtmosphere::cloudLayer(profile_, timeSeconds, dyn.cloudCover);
+
+    // Light the surface first so the same shadows attenuate both paint and sunlight.
+    if (profile_.sunShaftCount > 0 && profile_.sunShaftAlpha > 0 && sun_shaft_tex_)
+    {
+        KysChess::BattleAtmosphere::buildSunShaftQuads(profile_, timeSeconds, ground_quads_);
+        appendQuads(0.90f, 4);
+        engine->renderTexturedGeometry(sun_shaft_tex_.get(), vertices_, indices_);
+    }
+
+    // Non-stacking directional ground shadows, multiplied once via SDL_BLENDMODE_MOD.
     const bool hasWallsOrFallback = !cast_shadows_.empty() && soft_shadow_tex_;
     auto* renderer = engine->getRenderer();
     if ((hasWallsOrFallback || hasSilhouettes) && renderer)
@@ -286,7 +299,8 @@ void BattleAtmosphereRenderer::drawGroundLightingShared(
             engine->renderTexturedGeometry(soft_shadow_tex_.get(), vertices_, indices_);
             if (maskMode) SDL_SetTextureBlendMode(soft_shadow_tex_.get(), SDL_BLENDMODE_BLEND);
         };
-        if (ensureShadowBuffer(renderer, viewW, viewH))
+        // Linear reconstruction softens fine cast edges; the sole crease remains full resolution.
+        if (ensureShadowBuffer(renderer, (viewW + 1) / 2, (viewH + 1) / 2))
         {
             SDL_Texture* prevTarget = SDL_GetRenderTarget(renderer);
             const bool prevClipEnabled = SDL_RenderClipEnabled(renderer);
@@ -303,6 +317,7 @@ void BattleAtmosphereRenderer::drawGroundLightingShared(
                 SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_NONE);
                 SDL_SetRenderDrawColor(renderer, 0, 0, 0, 0);
                 SDL_RenderClear(renderer);
+                SDL_SetRenderScale(renderer, float(shadow_buf_w_) / viewW, float(shadow_buf_h_) / viewH);
 
                 const SDL_BlendMode accumBlend = KysChess::BattleAtmosphere::shadowMaskAccumBlend();
                 drawGroundShadows(true);
@@ -312,14 +327,14 @@ void BattleAtmosphereRenderer::drawGroundLightingShared(
                     drawSilhouettes(accumBlend);
                 }
 
-                const SDL_Color shadowTint = KysChess::BattleAtmosphere::computeDynamicShadowTint(profile_, dyn.sunlightFactor);
-                resolveAndCompositeShadowBuffer(renderer, prevTarget, prevClipEnabled, prevClip, shadowTint);
+                SDL_SetRenderScale(renderer, 1, 1);
+                resolveAndCompositeShadowBuffer(renderer, prevTarget, prevClipEnabled, prevClip, shadow_tint_);
             }
         }
         if (!shadow_buffer_active_) drawGroundShadows(false);
     }
 
-    // 1b. Subtle sole grounding crease in Paper 2.5D so characters remain readable inside deep wall shadows.
+    // Subtle sole grounding crease in Paper 2.5D so characters remain readable inside deep wall shadows.
     if (soft_shadow_tex_ && !paperCasters.empty())
     {
         ground_quads_.clear();
@@ -341,7 +356,7 @@ void BattleAtmosphereRenderer::drawGroundLightingShared(
         }
     }
 
-    // 2. Cavern warm flickering torchlight pools on floor (SDL_BLENDMODE_ADD) — shaded by fog pass right after.
+    // Cavern warm flickering torchlight pools on floor (SDL_BLENDMODE_ADD) — shaded by fog pass right after.
     if (profile_.enableCavernTorches && soft_shadow_tex_)
     {
         KysChess::BattleAtmosphere::buildCavernTorchQuads(plan, timeSeconds, ground_quads_);
@@ -351,17 +366,6 @@ void BattleAtmosphereRenderer::drawGroundLightingShared(
             SDL_SetTextureBlendMode(soft_shadow_tex_.get(), SDL_BLENDMODE_ADD);
             engine->renderTexturedGeometry(soft_shadow_tex_.get(), vertices_, indices_);
             SDL_SetTextureBlendMode(soft_shadow_tex_.get(), SDL_BLENDMODE_BLEND);
-        }
-    }
-
-    // 3. Terrain-clamped diagonal sunlit bands (SDL_BLENDMODE_ADD) — shaded by fog pass right after.
-    if (profile_.sunShaftCount > 0 && profile_.sunShaftAlpha > 0 && sun_shaft_tex_)
-    {
-        KysChess::BattleAtmosphere::buildSunShaftQuads(profile_, timeSeconds, ground_quads_);
-        appendQuads(0.90f, 4);
-        if (!indices_.empty())
-        {
-            engine->renderTexturedGeometry(sun_shaft_tex_.get(), vertices_, indices_);
         }
     }
 }
@@ -455,6 +459,20 @@ void BattleAtmosphereRenderer::drawClassicGroundLighting(
                 }
             }
         });
+
+    if (cloud_shadow_tex_)
+    {
+        vertices_.clear();
+        indices_.clear();
+        KysChess::BattleAtmosphere::appendCloudShadowGeometry(
+            clouds_, float(baseRect0.w), float(baseRect0.h), baseX, baseY, vertices_, indices_);
+        for (auto& vertex : vertices_)
+        {
+            vertex.position.x += dstX;
+            vertex.position.y += dstY;
+        }
+        engine->renderTexturedGeometry(cloud_shadow_tex_.get(), vertices_, indices_);
+    }
 
     // Subtle under-sole grounding crease in Classic 2D screen space for characters standing inside deep wall/cloud shade.
     if (soft_shadow_tex_ && !silhouetteCasters.empty())
@@ -608,20 +626,7 @@ void BattleAtmosphereRenderer::drawSceneOverlay(
     const float fw = static_cast<float>(viewW);
     const float fh = static_cast<float>(viewH);
 
-    // 1. Drifting sunlit cloud shadows (SDL_BLENDMODE_MOD) — 1 batched draw call.
-    if (profile_.enableCloudShadows && cloud_shadow_tex_)
-    {
-        vertices_.clear();
-        indices_.clear();
-        KysChess::BattleAtmosphere::appendCloudShadowGeometry(
-            profile_, fw, fh, worldOriginX, worldOriginY, timeSeconds, vertices_, indices_);
-        if (!indices_.empty())
-        {
-            engine->renderTexturedGeometry(cloud_shadow_tex_.get(), vertices_, indices_);
-        }
-    }
-
-    // 2. Sweeping diagonal aerial sunbeams (SDL_BLENDMODE_ADD) — 1 batched draw call.
+    // Sweeping diagonal aerial sunbeams (SDL_BLENDMODE_ADD) — 1 batched draw call.
     if (profile_.aerialRayCount > 0 && profile_.aerialRayAlpha > 0 && sun_shaft_tex_)
     {
         vertices_.clear();
@@ -634,7 +639,7 @@ void BattleAtmosphereRenderer::drawSceneOverlay(
         }
     }
 
-    // 3. Lightweight biome weather particles (leaves, snow, incense, mountain rain streaks) — 1 batched draw call.
+    // Lightweight biome weather particles (leaves, snow, incense, mountain rain streaks) — 1 batched draw call.
     if (profile_.particleCount > 0 && weather_atlas_tex_)
     {
         vertices_.clear();

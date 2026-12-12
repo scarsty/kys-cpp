@@ -171,7 +171,7 @@ void BattleSceneClassicRenderer::updateClassicBuildings(const Context& ctx, Poin
                         .p = {float(position.x), float(position.y)},
                         .scale = KysChess::kBiomeKitSpriteScale,
                         .animationPhase = animPhase,
-                        .castsSilhouette = KysChess::BattleAtmosphere::castsSilhouetteShadow(ref),
+                        .silhouetteOpacity = ctx.atmosphere.silhouetteOpacity(ref),
                     });
                 }
             }
@@ -330,7 +330,7 @@ void BattleSceneClassicRenderer::draw(const Context& ctx, std::pmr::memory_resou
 
     classic_shadow_casters_.clear();
     auto appendClassicCaster = [&](TextureWarpper* tex, float footX, float footY, float scale, float opacity,
-        std::optional<int> phase, float contactRadius, float contactOpacity, bool clampRootToGround,
+        std::optional<int> phase, float contactRadius, float contactOpacity, bool animatedActor,
         float altitude = 0.0f) {
         if (!tex || opacity <= 0.0f) return;
         tex->load();
@@ -354,22 +354,22 @@ void BattleSceneClassicRenderer::draw(const Context& ctx, std::pmr::memory_resou
             tex->shadowFootprint(frameIdx),
             contactRadius,
             contactOpacity,
-            clampRootToGround,
+            animatedActor,
             altitude));
     };
     for (const auto& b : classic_buildings_)
     {
-        if (!b.castsSilhouette || !b.tex) continue;
+        if (b.silhouetteOpacity == 0 || !b.tex) continue;
         appendClassicCaster(
             b.tex,
             static_cast<float>(renderWorldX(b.p.x)),
             static_cast<float>(renderWorldY(b.p.y / 2.0)),
             b.scale,
-            static_cast<float>(b.alpha) / 255.0f,
+            b.silhouetteOpacity * b.alpha / 255.0f,
             b.animationPhase,
             0.0f,
             0.0f,
-            true);
+            false);
     }
     for (const auto& actor : preparedActors)
     {
@@ -604,6 +604,8 @@ void BattleSceneClassicRenderer::draw(const Context& ctx, std::pmr::memory_resou
         double scaley = 1;
         if (fogActive && d.shadow == 0 && d.unitId < 0 && !d.emissive)
             d.color = fog.spriteLight(d.p, d.color);
+        if (!d.emissive && !d.white)
+            d.color = ctx.atmosphere.spriteLight(d.p, d.color, d.unitId >= 0 || d.corpse);
         if (d.rot)
         {
             scaley = CORPSE_BODY_SCALE_X;

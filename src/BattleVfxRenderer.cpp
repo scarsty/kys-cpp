@@ -209,15 +209,19 @@ void BattleLightingRenderer::drawActor(TextureWarpper& texture, const BattleFogO
     const float logicalW = float(texture.w) * spriteScale;
     const float logicalH = float(texture.h) * spriteScale;
     float minLocalX = -float(texture.dx), maxLocalX = logicalW - float(texture.dx);
-    float minLocalZ = float(texture.dy) - logicalH, maxLocalZ = float(texture.dy);
+    // The additive layer must share the base billboard's pivot, including trimmed fight frames.
+    const float top = nearClipCamera
+        ? BattleSceneRenderMath::groundedSilhouetteTop(float(texture.dy), spriteScale, texture.alphaBounds())
+        : float(texture.dy);
+    float minLocalZ = top - logicalH, maxLocalZ = top;
     if (const auto& bounds = texture.alphaBounds())
     {
         if (bounds->w == 0 || bounds->h == 0) return;
         const float pad = cellSize + 1.0f;
         minLocalX = std::max(minLocalX, float(bounds->x) * spriteScale - float(texture.dx) - pad);
         maxLocalX = std::min(maxLocalX, float(bounds->x + bounds->w) * spriteScale - float(texture.dx) + pad);
-        minLocalZ = std::max(minLocalZ, float(texture.dy) - float(bounds->y + bounds->h) * spriteScale - pad);
-        maxLocalZ = std::min(maxLocalZ, float(texture.dy) - float(bounds->y) * spriteScale + pad);
+        minLocalZ = std::max(minLocalZ, top - float(bounds->y + bounds->h) * spriteScale - pad);
+        maxLocalZ = std::min(maxLocalZ, top - float(bounds->y) * spriteScale + pad);
     }
     const auto left = anchor + right * minLocalX;
     const auto edge = anchor + right * maxLocalX;
@@ -229,7 +233,7 @@ void BattleLightingRenderer::drawActor(TextureWarpper& texture, const BattleFogO
     // Keep arms, sleeves, and weapons inside the lit mesh, skipping only fully transparent padding.
     actor_mesh_.build(
         {float(texture.w), float(texture.h)},
-        {float(texture.dx) / spriteScale, float(texture.dy) / spriteScale},
+        {float(texture.dx) / spriteScale, top / spriteScale},
         cellSize / spriteScale,
         texture.alphaBounds());
     const auto& mesh = actor_mesh_;

@@ -436,7 +436,7 @@ public:
     static void setColor(Texture* tex, Color c);
     void fillColor(Color color, int x, int y, int w, int h, BlendMode blend = BLENDMODE_BLEND) const;
     void drawLine(Color color, FPoint start, FPoint end, BlendMode blend = BLENDMODE_BLEND) const;
-    void renderColoredMesh(std::span<const SDL_Vertex> vertices, std::span<const int> indices);
+    void renderColoredMesh(std::span<const SDL_Vertex> vertices, std::span<const int> indices, BlendMode blend = BLENDMODE_BLEND);
     void renderTexturedGeometry(Texture* texture, std::span<const SDL_Vertex> vertices, std::span<const int> indices);
     void fillRoundedRect(Color color, int x, int y, int w, int h, int radius, BlendMode blend = BLENDMODE_BLEND) const;
     void drawRoundedRect(Color color, int x, int y, int w, int h, int radius, BlendMode blend = BLENDMODE_BLEND) const;

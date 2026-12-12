@@ -77,7 +77,7 @@ private:
         bool corpse{};
         bool emissive{};
         std::optional<int> animationPhase;
-        bool castsSilhouette{};
+        float silhouetteOpacity{};
     };
 
     void updateClassicBuildings(const Context& ctx, Point cameraCell);

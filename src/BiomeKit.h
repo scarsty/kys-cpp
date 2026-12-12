@@ -247,6 +247,7 @@ inline constexpr int kGroundRiverBase = 0;    // 0..15 (4x4 periodic deep water)
 inline constexpr int kGroundFordBase = 16;    // 16..31 (4x4 periodic submerged gravel)
 inline constexpr int kGroundBlendBase = 32;   // Add the row-major battlefield cell index.
 inline constexpr int kPaperRailBase = 4128;   // Add the NESW connection mask (2, 8, or 10).
+inline constexpr float kPaperRailHeight = 52.0f;
 inline constexpr int kShorePropBase = 4144;   // Cattails, driftwood, mooring stake, and seed grass.
 inline constexpr int kWaterMotionBase = 4160; // Add 16 * wet-corner mask (NW/NE/SE/SW) + periodic phase.
 inline constexpr int kWaterMotionEnd = kWaterMotionBase + 16 * 16;
