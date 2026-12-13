@@ -62,27 +62,6 @@ Pointf normalizeOr(Pointf value, Pointf fallback)
     return value;
 }
 
-// Intersect a fighter sightline with the actual cap or side, feathering near its edges.
-float caveWallCoverage(const std::array<Pointf, 4>& face, Pointf eye, Pointf target)
-{
-    const auto u = face[1] - face[0];
-    const auto v = face[3] - face[0];
-    const Pointf normal{u.y * v.z - u.z * v.y, u.z * v.x - u.x * v.z, u.x * v.y - u.y * v.x};
-    const auto dot = [](Pointf a, Pointf b) { return a.x * b.x + a.y * b.y + a.z * b.z; };
-    const auto ray = target - eye;
-    const float denom = dot(normal, ray);
-    if (std::abs(denom) < 0.001f) return 0;
-    const float t = dot(normal, face[0] - eye) / denom;
-    if (t <= 0 || t >= 1) return 0;
-    const auto hit = eye + ray * t - face[0];
-    const auto edgeDistance = [&](Pointf axis) {
-        const float length = static_cast<float>(axis.norm());
-        const float along = dot(hit, axis) / length;
-        return std::min(along, length - along);
-    };
-    return smoothStep(-12, 4, std::min(edgeDistance(u), edgeDistance(v)));
-}
-
 void zoomPaperCameraKeepingPitch(float& distance, float& height, float targetDistance)
 {
     assert(distance > 0.0f);
@@ -750,7 +729,8 @@ bool BattleScenePaperRenderer::renderPaperProjectedPlane(
     int rows,
     Color color,
     const BattleFogOfWar* lighting,
-    bool capturePlaneForOverlay)
+    bool capturePlaneForOverlay,
+    const BattleSceneRenderMath::CaveCurve* curve)
 {
     if (!texture || world.size() != 4 || source.size() != 4)
     {
@@ -758,33 +738,45 @@ bool BattleScenePaperRenderer::renderPaperProjectedPlane(
     }
 
     const float clipDepth = camera.getNearPlane() + 1e-3f;
-    std::array<float, 4> cornerDepths{};
-    int insideCount = 0;
+    if (curve)
+    {
+        columns = BattleSceneRenderMath::CaveCurve::steps;
+        if (!curve->side) rows = columns;
+    }
+    auto bend = [curve](Pointf p, float u, float v) {
+        return curve ? p + curve->offset(u, v) : p;
+    };
+    const float margin = curve ? BattleSceneRenderMath::CaveCurve::maxShift : 0.f;
+    float minDepth = 1e9f, maxDepth = -1e9f;
     for (std::size_t i = 0; i < 4; ++i)
     {
-        cornerDepths[i] = camera.getDepth(world[i]);
-        if (cornerDepths[i] >= clipDepth)
-        {
-            ++insideCount;
-        }
+        const float depth = camera.getDepth(world[i]);
+        minDepth = std::min(minDepth, depth);
+        maxDepth = std::max(maxDepth, depth);
     }
-    if (insideCount == 0)
+    if (maxDepth + margin < clipDepth)
     {
         return false;
     }
 
     std::array<FPoint, 4> cornerProj{};
-    if (insideCount == 4)
+    if (minDepth - margin >= clipDepth)
     {
         float minX = 1e9f, maxX = -1e9f, minY = 1e9f, maxY = -1e9f;
-        for (std::size_t i = 0; i < 4; ++i)
-        {
-            const auto p = camera.project(world[i]);
-            cornerProj[i] = { p.x, p.y };
+        auto include = [&](Pointf point) {
+            const auto p = camera.project(point);
             minX = std::min(minX, p.x);
             maxX = std::max(maxX, p.x);
             minY = std::min(minY, p.y);
             maxY = std::max(maxY, p.y);
+            return FPoint{p.x, p.y};
+        };
+        for (std::size_t i = 0; i < 4; ++i)
+        {
+            cornerProj[i] = include(world[i]);
+            // The falloff never exceeds the corner's bilinear weight.
+            if (curve && (curve->shift[i].x || curve->shift[i].y))
+                include(world[i] + Pointf{curve->shift[i].x, curve->shift[i].y, 0});
         }
         if (maxX < 0.0f || minX > camera.viewportWidth() || maxY < 0.0f || minY > camera.viewportHeight())
         {
@@ -805,7 +797,8 @@ bool BattleScenePaperRenderer::renderPaperProjectedPlane(
             maxW.y = std::max(maxW.y, world[i].y);
             maxW.z = std::max(maxW.z, world[i].z);
         }
-        needsSurfaceLight = lighting->hasLightInBounds(minW, maxW, false);
+        const Pointf pad{margin, margin, 0};
+        needsSurfaceLight = lighting->hasLightInBounds(minW - pad, maxW + pad, false);
     }
 
     columns = std::clamp(columns, 1, 32);
@@ -821,7 +814,7 @@ bool BattleScenePaperRenderer::renderPaperProjectedPlane(
         color.a / 255.0f,
     };
 
-    if (insideCount < 4)
+    if (minDepth - margin < clipDepth)
     {
         const int subCols = std::max(columns, 2);
         const int subRows = std::max(rows, 2);
@@ -844,7 +837,7 @@ bool BattleScenePaperRenderer::renderPaperProjectedPlane(
             const float t = static_cast<float>(row) * invRows;
             const Pointf top = world[0] + (world[1] - world[0]) * s;
             const Pointf bot = world[3] + (world[2] - world[3]) * s;
-            const Pointf wp = top + (bot - top) * t;
+            const Pointf wp = bend(top + (bot - top) * t, s, t);
             const float uTop = source[0].x + (source[1].x - source[0].x) * s;
             const float uBot = source[3].x + (source[2].x - source[3].x) * s;
             const float vTop = source[0].y + (source[1].y - source[0].y) * s;
@@ -952,7 +945,7 @@ bool BattleScenePaperRenderer::renderPaperProjectedPlane(
             const FPoint srcStep{ (srcRight.x - srcLeft.x) * invCols, (srcRight.y - srcLeft.y) * invCols };
             for (int column = 0; column <= columns; ++column)
             {
-                const auto projected = camera.project(rowLeft + rowStep * static_cast<float>(column));
+                const auto projected = camera.project(bend(rowLeft + rowStep * static_cast<float>(column), column * invCols, v));
                 batch.vertices.push_back({
                     {projected.x, projected.y},
                     fcolor,
@@ -1003,7 +996,7 @@ bool BattleScenePaperRenderer::renderPaperProjectedPlane(
         const FPoint srcStep{ (srcRight.x - srcLeft.x) * invCols, (srcRight.y - srcLeft.y) * invCols };
         for (int column = 0; column <= columns; ++column)
         {
-            const Pointf position = rowLeft + rowStep * static_cast<float>(column);
+            const Pointf position = bend(rowLeft + rowStep * static_cast<float>(column), column * invCols, v);
             if (needsSurfaceLight) paper_plane_world_[next] = position;
             const auto projected = camera.project(position);
             const FPoint dst{ projected.x, projected.y };
@@ -1072,7 +1065,7 @@ void BattleScenePaperRenderer::updatePaperBuildings(const Context& ctx, Point ca
             textures, KysChess::biomeKitTextureGroup(ref.pack), ref.spriteId, anyWallLoading);
     };
     auto addWallEdge = [&](const Pointf& a, const Pointf& b, TextureWarpper* tex, float neighborHeight,
-        float wallHeight)
+        float wallHeight, BattleSceneRenderMath::CaveCurve curve)
     {
         if (!tex) return;
         const auto slice = BattleSceneRenderMath::computePaperWallEdgeSlice(neighborHeight, wallHeight, 1.0f);
@@ -1094,6 +1087,7 @@ void BattleScenePaperRenderer::updatePaperBuildings(const Context& ctx, Point ca
         };
         sprite.hasQuad = true;
         sprite.color = BattleSceneRenderMath::paperWallFaceTint(a, b, sun.direction());
+        sprite.curve = curve;
         sprite.sortAnchor = { (a.x + b.x) * 0.5f, (a.y + b.y) * 0.5f, slice.sortZ };
         sprite.usePerspectiveMesh = true;
         paper_static_sprites_.push_back(sprite);
@@ -1181,14 +1175,16 @@ void BattleScenePaperRenderer::updatePaperBuildings(const Context& ctx, Point ca
                 }
                 auto* sideTex = loadKitSprite(kitCell.paperWallSide);
                 auto* capTex = loadKitSprite(kitCell.paperWallCap.valid() ? kitCell.paperWallCap : kitCell.paperWallSide);
+                const auto curve = BattleSceneRenderMath::isBiomeKitCaveRock(kitCell)
+                    ? BattleSceneRenderMath::CaveCurve::cap(kitPlan, ix, iy) : BattleSceneRenderMath::CaveCurve{};
                 if (const float nh = wallHeightAt(ix, iy - 1); nh < wallHeight)
-                    addWallEdge(p00, p10, sideTex, nh, wallHeight);
+                    addWallEdge(p00, p10, sideTex, nh, wallHeight, curve.edge(0));
                 if (const float nh = wallHeightAt(ix + 1, iy); nh < wallHeight)
-                    addWallEdge(p10, p11, sideTex, nh, wallHeight);
+                    addWallEdge(p10, p11, sideTex, nh, wallHeight, curve.edge(1));
                 if (const float nh = wallHeightAt(ix, iy + 1); nh < wallHeight)
-                    addWallEdge(p11, p01, sideTex, nh, wallHeight);
+                    addWallEdge(p11, p01, sideTex, nh, wallHeight, curve.edge(2));
                 if (const float nh = wallHeightAt(ix - 1, iy); nh < wallHeight)
-                    addWallEdge(p01, p00, sideTex, nh, wallHeight);
+                    addWallEdge(p01, p00, sideTex, nh, wallHeight, curve.edge(3));
                 const auto endSides = paper_static_sprites_.size();
                 addWallTopCap(p00, p10, p11, p01, capTex, wallHeight);
                 if (BattleSceneRenderMath::isBiomeKitCaveRock(kitCell))
@@ -1196,9 +1192,20 @@ void BattleScenePaperRenderer::updatePaperBuildings(const Context& ctx, Point ca
                     {
                         auto& face = paper_static_sprites_[i];
                         face.caveRock = true;
-                        face.color = KysChess::BattleAtmosphere::caveRockLight(face.color, i < endSides ? kitCell.beaconWarmth : 0.f);
+                        if (i == endSides) face.curve = curve;
+                        face.color = ctx.atmosphere.caveRockLight(face.color, i < endSides ? kitCell.rimLight : 0.f);
                         // Order cave faces and standing billboards by their ground footprints.
                         face.sortAnchor.z = 0;
+                    }
+                if (const int edge = kitCell.volcanicEdge)
+                    if (auto* seam = ctx.atmosphere.volcanicSeam(ix, iy))
+                    {
+                        const std::array corners{p00, p10, p11, p01};
+                        addWallEdge(corners[edge], corners[edge + 1], seam, 0, wallHeight, curve.edge(edge));
+                        auto& overlay = paper_static_sprites_.back();
+                        overlay.volcanicSeam = overlay.caveRock = true;
+                        overlay.sortAnchor.z = 0;
+                        overlay.color = {255, 255, 255, 255};
                     }
                 if (auto* overlayTex = loadKitSprite(kitCell.paperWallEastOverlay))
                 {
@@ -1261,7 +1268,7 @@ void BattleScenePaperRenderer::updatePaperBuildings(const Context& ctx, Point ca
     }
     if (!kitPlan.mountedLights.empty())
     {
-        if (auto* beacon = loadKitSprite(KysChess::kMountedBeacon))
+        if (auto* beacon = loadKitSprite(kitPlan.mountedLightSprite))
             for (const auto& light : kitPlan.mountedLights)
             {
                 if (!BattleSceneRenderMath::inBuildingRegion(light.cell, cameraCell, ctx.viewWidthRegion + buildingMargin,
@@ -1282,6 +1289,7 @@ void BattleScenePaperRenderer::updatePaperBuildings(const Context& ctx, Point ca
                     lamp.caveRock = true;
                     lamp.sortAnchor.z = 0;
                     lamp.world = BattleSceneRenderMath::paperCaveCellCorners(light.cell.x, light.cell.y, COORD_COUNT, TILE_W);
+                    lamp.curve = BattleSceneRenderMath::CaveCurve::cap(kitPlan, light.cell.x, light.cell.y);
                     for (auto& corner : lamp.world) corner.z = p.z;
                 }
                 else if (support.paperRail.valid()) lamp.sortAnchor.z *= .5f;
@@ -1347,7 +1355,7 @@ void BattleScenePaperRenderer::draw(const Context& ctx, std::pmr::memory_resourc
     Pointf viewDir = cameraCenter - cameraPosition;
     viewDir.z = 0;
     viewDir = normalizeOr(viewDir, { 0, 1, 0 });
-    const Pointf paperRight = normalizeOr({ viewDir.y, -viewDir.x, 0 }, { 1, 0, 0 });
+    const Pointf paperRight = camera.right();
     const Pointf cameraForward = normalizeOr(cameraCenter - cameraPosition, { 0, 1, 0 });
     const Pointf cameraUp = normalizeOr(
         {
@@ -1571,11 +1579,25 @@ void BattleScenePaperRenderer::draw(const Context& ctx, std::pmr::memory_resourc
         sprite.sortDepth = camera.getDepth(sprite.sortAnchor);
         if (sprite.caveRock)
         {
+            using namespace BattleSceneRenderMath;
+            std::array<Pointf, 4> fixture;
+            if (!sprite.hasQuad)
+            {
+                const auto& tex = *sprite.tex;
+                const auto placement = mountedPlacement(ctx.atmosphere.caveStyle(), tex.dx, tex.dy, paperRight);
+                sprite.anchor += placement.offset;
+                sprite.spriteScale = placement.scale;
+                fixture = caveFixtureQuad(sprite.anchor, paperRight, tex.dx, tex.dy,
+                    tex.w * placement.scale, tex.h * placement.scale);
+            }
+            auto distance = [&](Pointf target) {
+                const float wall = caveSightlineDistance(sprite.world, sprite.curve, cameraPosition, target);
+                return sprite.hasQuad ? wall : std::max(wall, caveSightlineDistance(fixture, {}, cameraPosition, target));
+            };
             for (const auto& actor : roleBarAnchors)
             {
                 if (!actor.unit->alive) continue;
-                const float cover = std::max(caveWallCoverage(sprite.world, cameraPosition, actor.torso),
-                    caveWallCoverage(sprite.world, cameraPosition, actor.spriteHead));
+                const float cover = smoothStep(-12, 4, std::max(distance(actor.torso), distance(actor.spriteHead)));
                 sprite.color.a = std::min(sprite.color.a, static_cast<uint8_t>(255 - 168 * cover));
             }
             if (!sprite.hasQuad) sprite.alpha = sprite.color.a;
@@ -1611,7 +1633,8 @@ void BattleScenePaperRenderer::draw(const Context& ctx, std::pmr::memory_resourc
             const int divisions = sprite.usePerspectiveMesh ? 2 : 1;
             auto drawPlane = [&] {
                 renderPaperProjectedPlane(ctx.lightingRenderer, camera, sprite.texture, sprite.world, sprite.source,
-                    divisions, divisions, sprite.color, sprite.usePerspectiveMesh ? &fog : nullptr);
+                    divisions, divisions, sprite.color, sprite.usePerspectiveMesh ? &fog : nullptr, false,
+                    sprite.curve.curved ? &sprite.curve : nullptr);
             };
             if (!cacheWalls || index >= wall_planes_.size())
             {
@@ -1788,6 +1811,10 @@ void BattleScenePaperRenderer::draw(const Context& ctx, std::pmr::memory_resourc
     for (const auto index : paper_sprite_order_)
     {
         auto& sprite = sprites[index];
+        if (sprite.volcanicSeam && !BattleSceneRenderMath::wallFacesCamera(sprite.world, cameraPosition)) continue;
+        if (ctx.atmosphere.caveStyle() == KysChess::CaveStyle::Spring && sprite.caveRock && sprite.hasQuad)
+            sprite.color = KysChess::BattleAtmosphere::springReflection(sprite.color, sprite.sortAnchor,
+                ctx.battleMap.biomeKitPlan().caveChambers, atmosphereTimeSec);
         if (fogActive && !sprite.isRoleSprite && sprite.unitId < 0 && !sprite.faceCamera)
             sprite.color = fog.spriteLight(sprite.sortAnchor, sprite.color);
         if (!sprite.faceCamera && !sprite.white && !sprite.selfLit && !sprite.caveRock)

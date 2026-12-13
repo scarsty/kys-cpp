@@ -77,6 +77,7 @@ struct BattleAtmosphereProfile
     BattleSunLight sun{};
     BattleAtmospherePreset preset = BattleAtmospherePreset::SunlitCourtyard;
     BattleWeatherKind weather = BattleWeatherKind::CourtyardMotesAndLeaves;
+    CaveStyle caveStyle = CaveStyle::Torch;
 
     SDL_Color castShadowColor{ 14, 22, 38, 255 };
     std::uint8_t tallWallShadowAlpha = 108;
@@ -173,6 +174,7 @@ struct BattleGroundQuad
     SDL_FColor color{};
     float topAlphaScale = 1.0f;
     float topZ{}; // A light shaft rises from its footprint. Ordinary ground quads stay flat.
+    float bottomZ{};
 };
 
 // Classic 2D sprite caster projected as a real sheared ground silhouette into the non-stacking shadow buffer.
@@ -534,7 +536,8 @@ public:
         float sunlightFactor);
     static float silhouetteOpacity(BiomeKitSpriteRef ref, const BattleAtmosphereProfile& profile);
     static Color applySpriteLight(Color base, SDL_FColor cloud, float shade, SDL_Color shadowTint);
-    static Color caveRockLight(Color base, float warmth);
+    static Color caveRockLight(Color base, CaveStyle style, float rimLight);
+    static Color springReflection(Color base, Pointf world, std::span<const Point> pools, double timeSeconds);
     static BattleAmbientLayer ambientLayer(const BattleAtmosphereProfile& profile, double timeSeconds, float cover);
 
     // Scans the visible grid once per camera cell / viewport change and collects directional ground cast shadows.
@@ -613,6 +616,8 @@ public:
     static void appendSceneLights(const BiomeKitScenePlan& plan, BattleShadowLayout layout,
         const BattleAtmosphereProfile& profile, double timeSeconds,
         std::vector<BattleGroundQuad>& pools, std::vector<BattleGroundQuad>& shafts);
+    static void buildCaveDetails(const BiomeKitScenePlan& plan, BattleShadowLayout layout,
+        const BattleAtmosphereProfile& profile, double timeSeconds, Pointf viewRight, std::vector<BattleGroundQuad>& details);
 
     static void buildStageLights(std::span<const BattleCastShadow> casters, const BattleAtmosphereProfile& profile,
         double timeSeconds, std::vector<BattleGroundQuad>& pools, std::vector<BattleGroundQuad>& shafts);
@@ -655,7 +660,7 @@ public:
             float maxDepth = -1e30f;
             for (std::size_t k = 0; k < 4; ++k)
             {
-                corners[k] = { q.wx[k], q.wy90[k], groundZ + (k < 2 ? q.topZ : 0.f) };
+                corners[k] = { q.wx[k], q.wy90[k], groundZ + (k < 2 ? q.topZ : q.bottomZ) };
                 const float d = depthOfPoint(corners[k]);
                 boundary[k] = {corners[k], q.u[k], q.v[k], d};
                 minDepth = std::min(minDepth, d);
@@ -695,7 +700,7 @@ public:
                 const Pointf wp{
                     corners[0].x * w00 + corners[1].x * w10 + corners[2].x * w11 + corners[3].x * w01,
                     corners[0].y * w00 + corners[1].y * w10 + corners[2].y * w11 + corners[3].y * w01,
-                    groundZ + q.topZ * (1.0f - t),
+                    groundZ + std::lerp(q.topZ, q.bottomZ, t),
                 };
                 return {
                     wp,

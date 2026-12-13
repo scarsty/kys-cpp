@@ -125,6 +125,42 @@ TEST_CASE("Procedural MountainCave arenas stay fully connected with clear spawns
         REQUIRE(b.has_value());
         REQUIRE(a->battlefield == b->battlefield);
         verifyArenaInvariants(*a, 11, 15);
+        using enum BiomeThemeOverride;
+        for (const auto theme : {JiangnanRiverside, StarTerrace, SanctumGauntlet})
+        {
+            CAPTURE(seed, theme);
+            const auto plan = resolveBattlefieldBiomeKit(a->battlefield, theme);
+            REQUIRE(plan);
+            CHECK(std::ranges::equal(plan->cells, a->occupiedGrid, {}, &BiomeKitCellLayers::occupied,
+                [](std::uint8_t occupied) { return occupied != 0; }));
+            for (const auto& light : plan->mountedLights)
+            {
+                const auto& wall = plan->at(light.cell.x, light.cell.y);
+                CHECK(BattleSceneRenderMath::isBiomeKitCaveRock(wall));
+                CHECK(wall.volcanicEdge == (theme == SanctumGauntlet ? (light.spill.x ? 1 : 2) : 0));
+                CHECK_FALSE(plan->at(light.cell.x + light.spill.x, light.cell.y + light.spill.y).occupied);
+            }
+            for (auto cell : plan->caveChambers)
+            {
+                CHECK(theme == JiangnanRiverside);
+                for (int j = -2; j <= 2; ++j)
+                    for (int i = -2; i <= 2; ++i)
+                        CHECK_FALSE(plan->at(cell.x + i, cell.y + j).occupied);
+            }
+            if (theme == StarTerrace)
+            {
+                using namespace ChessHubKitSprite;
+                std::set<int> chart;
+                for (const auto& cell : plan->cells)
+                    if (cell.ground.pack == BiomeKitPack::ChessHubs && cell.ground.spriteId >= kStarChart
+                        && cell.ground.spriteId < kStarChart + 64)
+                    {
+                        CHECK_FALSE(cell.occupied);
+                        chart.insert(cell.ground.spriteId);
+                    }
+                CHECK((chart.empty() || chart.size() == 64));
+            }
+        }
         distinctLayouts.insert(a->battlefield.layers);
     }
     CHECK(distinctLayouts.size() > 10);

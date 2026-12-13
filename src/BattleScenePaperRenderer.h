@@ -8,6 +8,7 @@
 #include "BattleSceneControls.h"
 #include "BattleSceneInspector.h"
 #include "BattleSceneMapState.h"
+#include "BattleSceneRenderMath.h"
 #include "BattleScenePaperCameraTouch.h"
 #include "BattleScenePauseControl.h"
 #include "BattleSceneRenderCommon.h"
@@ -110,6 +111,8 @@ private:
         std::array<FPoint, 4> source{};
         bool hasQuad{};
         bool caveRock{};
+        bool volcanicSeam{};
+        BattleSceneRenderMath::CaveCurve curve;
         Color color{255, 255, 255, 255};
         std::uint8_t alpha = 255;
         int rot{};
@@ -167,7 +170,8 @@ private:
         int rows,
         Color color,
         const BattleFogOfWar* lighting = nullptr,
-        bool capturePlaneForOverlay = false);
+        bool capturePlaneForOverlay = false,
+        const BattleSceneRenderMath::CaveCurve* curve = nullptr);
     void updatePaperBuildings(const Context& ctx, Point cameraCell);
 
     Uint64 last_control_ticks_{};

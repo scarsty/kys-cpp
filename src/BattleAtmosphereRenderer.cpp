@@ -40,8 +40,33 @@ BattleAtmosphereRenderer::TexturePtr BattleAtmosphereRenderer::createRgbaTexture
     return TexturePtr{ raw, SDL_DestroyTexture };
 }
 
+TextureWarpper* BattleAtmosphereRenderer::volcanicSeam(int x, int y)
+{
+    using namespace KysChess::CaveArt;
+    assert(caveStyle() == KysChess::CaveStyle::Volcanic);
+    ensureResources(Engine::getInstance());
+    if (!cave_atlas_) return nullptr;
+    const auto tile = seam(x, y);
+    auto& sprite = volcanic_seams_[tile - Fissure];
+    if (!sprite.loaded)
+    {
+        // Both renderers share the same non-owning view of the fissure tile.
+        sprite.tex[0] = cave_atlas_.get();
+        sprite.tex_rect[0] = {left(tile), top(tile), size, size};
+        sprite.w = sprite.h = size;
+        sprite.hasImage = sprite.loaded = true;
+    }
+    return &sprite;
+}
+
 void BattleAtmosphereRenderer::ensureResources(Engine* engine)
 {
+    using KysChess::CaveStyle;
+    if (!cave_atlas_ && (caveStyle() == CaveStyle::Spring || caveStyle() == CaveStyle::Volcanic))
+    {
+        using namespace KysChess::CaveArt;
+        cave_atlas_ = createRgbaTexture(engine, width, height, generateAtlas(), BLENDMODE_BLEND);
+    }
     if (!soft_shadow_tex_)
     {
         soft_shadow_tex_ = createRgbaTexture(
@@ -231,6 +256,7 @@ void BattleAtmosphereRenderer::drawGroundLightingShared(
     int viewW,
     int viewH,
     double timeSeconds,
+    Pointf viewRight,
     bool hasSilhouettes,
     std::span<const KysChess::BattlePaperSilhouetteCaster> paperCasters,
     const auto& appendQuads, const auto& drawSilhouettes, const auto& drawAmbient)
@@ -333,6 +359,16 @@ void BattleAtmosphereRenderer::drawGroundLightingShared(
         }
     }
 
+    if (cave_atlas_ && (caveStyle() == KysChess::CaveStyle::Spring || caveStyle() == KysChess::CaveStyle::Volcanic))
+    {
+        KysChess::BattleAtmosphere::buildCaveDetails(plan, shadow_key_->layout, profile_, timeSeconds, viewRight, ground_quads_);
+        if (!ground_quads_.empty())
+        {
+            appendQuads(1.f, 4);
+            engine->renderTexturedGeometry(cave_atlas_.get(), vertices_, indices_);
+        }
+    }
+
     // Subtle sole grounding crease in Paper 2.5D so characters remain readable inside deep wall shadows.
     if (soft_shadow_tex_ && !paperCasters.empty())
     {
@@ -377,6 +413,7 @@ void BattleAtmosphereRenderer::drawClassicGroundLighting(
         viewW,
         viewH,
         timeSeconds,
+        {1, 0, 0},
         !silhouetteCasters.empty(),
         {},
         [&](float, int) {
@@ -495,6 +532,7 @@ void BattleAtmosphereRenderer::drawPaperGroundLighting(
         viewW,
         viewH,
         timeSeconds,
+        camera.right(),
         !silhouetteCasters.empty(),
         silhouetteCasters,
         [&](float zOffset, int subdivisions) {

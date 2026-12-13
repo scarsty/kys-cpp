@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <queue>
 #include <set>
 
@@ -39,6 +40,127 @@ void setBldg(ChessBattlefieldDefinition& def, int x, int y, int tile)
 }
 
 }    // namespace
+
+TEST_CASE("Observatory caves fit a complete star chart without changing collision", "[chess][biome_kit]")
+{
+    using namespace ChessHubKitSprite;
+    for (const int side : {7, 8, 12})
+    {
+        auto field = makeEmptyBattlefield(16);
+        for (int y = 20; y < 20 + side; ++y)
+            for (int x = 23; x < 23 + side; ++x)
+                setEarth(field, x, y, 1859);
+        const auto cave = resolveBattlefieldBiomeKit(field);
+        const auto stars = resolveBattlefieldBiomeKit(field, BiomeThemeOverride::StarTerrace);
+        REQUIRE(cave);
+        REQUIRE(stars);
+        CHECK(std::ranges::equal(cave->cells, stars->cells, {}, &BiomeKitCellLayers::occupied, &BiomeKitCellLayers::occupied));
+        CHECK(stars->mountedLightSprite.spriteId == kStarPillar);
+        CHECK_FALSE(stars->mountedLights.empty());
+        const int margin = (side - 8) / 2;
+        for (int y = 0; y < side; ++y)
+            for (int x = 0; x < side; ++x)
+            {
+                const auto ref = stars->at(23 + x, 20 + y).ground;
+                if (side < 8) CHECK(ref.pack == BiomeKitPack::MountainCave);
+                else
+                {
+                    CHECK(ref.pack == BiomeKitPack::ChessHubs);
+                    const int u = x - margin, v = y - margin;
+                    if (u >= 0 && u < 8 && v >= 0 && v < 8)
+                        CHECK(ref.spriteId == kStarChart + 8 * v + u);
+                    else
+                        CHECK(ref.spriteId == kStarPaving + (u & 3) + 4 * (v & 3));
+                }
+            }
+    }
+}
+
+TEST_CASE("Cave contours keep all shared edges welded and diagonal contacts intact", "[chess][biome_kit]")
+{
+    using BattleSceneRenderMath::CaveCurve;
+    BiomeKitScenePlan plan;
+    plan.cells.resize(kCells);
+    const BiomeKitSpriteRef rock{BiomeKitPack::MountainCave, CaveKitSprite::kCaveCliffBase};
+    for (int mask = 0; mask < 16; ++mask)
+    {
+        CAPTURE(mask);
+        for (int i = 0; i < 4; ++i)
+            plan.at(31 + i % 2, 31 + i / 2).foregroundPrimary = mask & (1 << i) ? rock : BiomeKitSpriteRef{};
+        const auto a = CaveCurve::cap(plan, 31, 31);
+        const auto b = CaveCurve::cap(plan, 32, 31);
+        const auto c = CaveCurve::cap(plan, 31, 32);
+        const auto d = CaveCurve::cap(plan, 32, 32);
+        const auto corner = a.offset(1, 1);
+        const int count = std::popcount(unsigned(mask));
+        CHECK(corner.norm() == ((count == 1 || count == 3) ? 12 : 0));
+        for (int j = 0; j <= CaveCurve::steps; ++j)
+        {
+            const float t = float(j) / CaveCurve::steps;
+            CHECK((a.offset(1, t) - b.offset(0, t)).norm() == 0);
+            CHECK((a.offset(t, 1) - c.offset(t, 0)).norm() == 0);
+            CHECK((b.offset(t, 1) - d.offset(t, 0)).norm() == 0);
+            CHECK((c.offset(1, t) - d.offset(0, t)).norm() == 0);
+            CHECK((a.offset(1, t) - a.edge(1).offset(t, .5f)).norm() == 0);
+            CHECK((a.offset(t, 1) - a.edge(2).offset(1 - t, 1)).norm() == 0);
+        }
+    }
+}
+
+TEST_CASE("Cave occlusion follows the curved cap and wall from either side", "[chess][biome_kit]")
+{
+    using namespace BattleSceneRenderMath;
+    BiomeKitScenePlan plan;
+    plan.cells.resize(kCells);
+    plan.at(32, 32).foregroundPrimary = {BiomeKitPack::MountainCave, CaveKitSprite::kCaveCliffBase};
+    const auto curve = CaveCurve::cap(plan, 32, 32);
+    auto cap = paperCaveCellCorners(32, 32, 64, 36);
+    for (auto& corner : cap) corner.z = 84;
+    // The old sharp tip no longer hides the fighter. Just inside the arc it still does.
+    auto vertical = [&](float y) {
+        return caveSightlineDistance(cap, curve, {2304, y, 160}, {2304, y, 0});
+    };
+    CHECK(vertical(2304 - 33) < 0);
+    CHECK(vertical(2304 - 20) > 0);
+    const std::array<Pointf, 4> side{cap[0], cap[1], cap[1] - Pointf{0, 0, 84}, cap[0] - Pointf{0, 0, 84}};
+    const Pointf eye{2322, 2200, 45}, torso{2322, 2304, 45};
+    CHECK(caveSightlineDistance(side, curve.edge(0), eye, torso) > 0);
+    CHECK(caveSightlineDistance(side, curve.edge(0), torso, eye) > 0);
+    CHECK(caveSightlineDistance(side, curve.edge(0), eye, {2322, 2240, 45}) < 0);
+    // Outer ends feather over the next few pixels. Interior segments must never extend beyond the wall.
+    CHECK(caveSightlineDistance(side, curve.edge(0), {2301, 2200, 45}, {2301, 2304, 45}) == -3);
+    CHECK(caveSightlineDistance(side, curve.edge(0), {2400, 2307, 45}, {2304, 2307, 45}) == -3);
+    CHECK(caveSightlineDistance(side, curve.edge(0), {2329, 2200, 45}, {2329, 2304, 45}) < -12);
+
+    plan.at(31, 32).foregroundPrimary = plan.at(32, 31).foregroundPrimary = plan.at(32, 32).foregroundPrimary;
+    const auto concave = CaveCurve::cap(plan, 32, 32);
+    CHECK(caveSightlineDistance(cap, concave, {2304, 2262, 160}, {2304, 2262, 0}) > 0);
+    CHECK(caveSightlineDistance(cap, concave, {2304, 2250, 160}, {2304, 2250, 0}) < 0);
+    CHECK(caveSightlineDistance(cap, concave, {2304, 2200, 160}, {2304, 2200, 0}) < -12);
+}
+
+TEST_CASE("Cave pillars fade above the supporting cap and fissures face only the lit passage", "[chess][biome_kit]")
+{
+    using namespace BattleSceneRenderMath;
+    const Pointf right{1, 0, 0};
+    const auto placement = mountedPlacement(CaveStyle::Observatory, 61, 162, right);
+    const auto fixture = caveFixtureQuad(Pointf{2304, 2304, 68} + placement.offset, right, 61, 162,
+        244 * placement.scale, 393 * placement.scale);
+    auto cap = paperCaveCellCorners(32, 32, 64, 36);
+    for (auto& corner : cap) corner.z = 84;
+    const Pointf eye{2304, 2200, 180}, torso{2304, 2408, 100};
+    CHECK(caveSightlineDistance(cap, {}, eye, torso) < 0);
+    CHECK(caveSightlineDistance(fixture, {}, eye, torso) > 0);
+    CHECK(caveSightlineDistance(fixture, {}, eye, {2304, 2270, 100}) < 0);
+    for (int i : {1, 2})
+    {
+        const std::array<Pointf, 4> face{cap[i], cap[i+1], cap[i+1] - Pointf{0, 0, 84}, cap[i] - Pointf{0, 0, 84}};
+        const Pointf center{2304, 2304, 0};
+        const Pointf outward{i == 1 ? 36.f : -36.f, 36, 0};
+        CHECK(wallFacesCamera(face, center + outward));
+        CHECK_FALSE(wallFacesCamera(face, center - outward));
+    }
+}
 
 TEST_CASE("BiomeKit registry and full-map earth capability checks", "[chess][biome_kit]")
 {
@@ -589,6 +711,7 @@ TEST_CASE("BiomeKit resolves snow, cave, sect walls, Shaolin plaque, and Emei ha
         CHECK(plan->at(12, 11).foregroundPrimary == BiomeKitSpriteRef{ BiomeKitPack::MountainCave, CaveKitSprite::kCaveCliffBase + 14 });
         // Void cell (13, 13) fills as cave rock and blocks movement.
         CHECK(plan->at(13, 13).foregroundPrimary.pack == BiomeKitPack::MountainCave);
+        CHECK(plan->at(13, 13).ground.valid());
         CHECK(plan->at(13, 13).occupied);
         CHECK_FALSE(terrain.canWalk(13, 13));
     }

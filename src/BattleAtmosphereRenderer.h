@@ -3,7 +3,9 @@
 
 #include "BattleAtmosphere.h"
 #include "Camera.h"
+#include "CaveArt.h"
 #include "Engine.h"
+#include "TextureManager.h"
 
 #include <functional>
 #include <memory>
@@ -22,6 +24,12 @@ public:
         KysChess::BiomeThemeOverride theme = KysChess::BiomeThemeOverride::None,
         bool milestone = false);
     KysChess::BattleAtmospherePreset preset() const { return profile_.preset; }
+    KysChess::CaveStyle caveStyle() const { return profile_.caveStyle; }
+    Color caveRockLight(Color base, float rimLight) const
+    {
+        return KysChess::BattleAtmosphere::caveRockLight(base, caveStyle(), rimLight);
+    }
+    TextureWarpper* volcanicSeam(int x, int y);
     const KysChess::BattleSunLight& sunLight() const { return profile_.sun; }
     void setSunLight(KysChess::BattleSunLight sun) { profile_.sun = sun; }
     static bool selfLit(KysChess::BiomeKitSpriteRef ref)
@@ -121,6 +129,7 @@ private:
         int viewW,
         int viewH,
         double timeSeconds,
+        Pointf viewRight,
         bool hasSilhouettes,
         std::span<const KysChess::BattlePaperSilhouetteCaster> paperCasters,
         const auto& appendQuads, const auto& drawSilhouettes, const auto& drawAmbient);
@@ -157,6 +166,8 @@ private:
     TexturePtr ambient_tex_{ nullptr, SDL_DestroyTexture };
     TexturePtr sun_shaft_tex_{ nullptr, SDL_DestroyTexture };
     TexturePtr weather_atlas_tex_{ nullptr, SDL_DestroyTexture };
+    TexturePtr cave_atlas_{ nullptr, SDL_DestroyTexture };
+    std::array<TextureWarpper, 3> volcanic_seams_;
 };
 
 #endif // KYS_SRC_BATTLE_ATMOSPHERE_RENDERER_H

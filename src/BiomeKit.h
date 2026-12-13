@@ -50,10 +50,19 @@ enum class BiomeThemeOverride : std::uint8_t
     StarTerrace,
 };
 
-constexpr bool usesCaveSkylights(BiomeThemeOverride theme)
+enum class CaveStyle : std::uint8_t { Torch, Skylight, Spring, Observatory, Volcanic };
+
+constexpr CaveStyle caveStyleForTheme(BiomeThemeOverride theme)
 {
-    return theme == BiomeThemeOverride::SpringBamboo || theme == BiomeThemeOverride::PeachValley
-        || theme == BiomeThemeOverride::SnowPeak;
+    using enum BiomeThemeOverride;
+    switch (theme)
+    {
+    case SpringBamboo: case PeachValley: case SnowPeak: return CaveStyle::Skylight;
+    case JiangnanRiverside: return CaveStyle::Spring;
+    case StarTerrace: return CaveStyle::Observatory;
+    case SanctumGauntlet: return CaveStyle::Volcanic;
+    default: return CaveStyle::Torch;
+    }
 }
 
 const std::string& biomeKitTextureGroup(BiomeKitPack pack);
@@ -328,7 +337,8 @@ struct BiomeKitCellLayers
     BiomeKitSpriteRef paperWallCapProp;
     BiomeKitSpriteRef paperWallEastOverlay;
     float paperWallHeight = 0.0f;
-    float beaconWarmth{};
+    float rimLight{};
+    std::uint8_t volcanicEdge{}; // 1 (+x) or 2 (+y), matching the mounted light's spill. Zero leaves the wall bare.
     BiomeKitSpriteRef decoration;
     bool occupied = false;
 };
@@ -355,7 +365,8 @@ struct BiomeKitScenePlan
         Point spill;
     };
     std::vector<MountedLight> mountedLights;
-    std::vector<Point> caveSkylights; // Floor centers below openings in the roof.
+    BiomeKitSpriteRef mountedLightSprite = kMountedBeacon;
+    std::vector<Point> caveChambers; // Clear floor below skylights or dripping water.
 
     const BiomeKitCellLayers& at(int x, int y) const;
     BiomeKitCellLayers& at(int x, int y);

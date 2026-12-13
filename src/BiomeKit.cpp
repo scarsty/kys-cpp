@@ -65,35 +65,63 @@ int idx(int x, int y)
     return y * kGrid + x;
 }
 
-void placeCaveSkylights(BiomeKitScenePlan& plan)
+int starPaving(int u, int v)
+{
+    using namespace ChessHubKitSprite;
+    return u >= 0 && u < 8 && v >= 0 && v < 8
+        ? kStarChart + u + v * 8 : kStarPaving + (u & 3) + (v & 3) * 4;
+}
+
+void placeCaveDetails(BiomeKitScenePlan& plan, CaveStyle style)
 {
     // Prefer broad chambers. A narrow passage should stay in shade even if it
     // connects two openings. Resolve once so camera movement never moves a beam.
-    auto clearFloor = [&](int x, int y, int radius) {
-        for (int j = y - radius; j <= y + radius; ++j)
-            for (int i = x - radius; i <= x + radius; ++i)
+    auto clearFloor = [&](int x, int y, int side) {
+        for (int j = y; j < y + side; ++j)
+            for (int i = x; i < x + side; ++i)
             {
                 const auto& cell = plan.at(i, j);
                 if (cell.occupied || !cell.ground.valid()) return false;
             }
         return true;
     };
+    if (style == CaveStyle::Observatory)
+    {
+        // Preserve the complete chart. A narrow cave still gets the crescent pillars.
+        plan.mountedLightSprite = {BiomeKitPack::ChessHubs, ChessHubKitSprite::kStarPillar};
+        for (int side = 12; side >= 8; --side)
+            for (int y = 0; y <= kGrid - side; ++y)
+                for (int x = 0; x <= kGrid - side; ++x)
+                {
+                    if (!clearFloor(x, y, side)) continue;
+                    const int margin = (side - 8) / 2;
+                    for (int j = 0; j < kGrid; ++j)
+                        for (int i = 0; i < kGrid; ++i)
+                        {
+                            auto& cell = plan.at(i, j);
+                            if (cell.ground.valid())
+                                cell.ground = {BiomeKitPack::ChessHubs, starPaving(i - x - margin, j - y - margin)};
+                        }
+                    return;
+                }
+        return;
+    }
     for (int radius = 4; radius >= 2; --radius)
         for (int y = radius; y < kGrid - radius; ++y)
             for (int x = radius; x < kGrid - radius; ++x)
             {
-                if (!clearFloor(x, y, radius)) continue;
-                if (std::ranges::any_of(plan.caveSkylights, [&](Point p) {
+                if (!clearFloor(x - radius, y - radius, 2 * radius + 1)) continue;
+                if (std::ranges::any_of(plan.caveChambers, [&](Point p) {
                         const int dx = x - p.x, dy = y - p.y;
                         return dx * dx + dy * dy < 9 * 9;
                     })) continue;
-                plan.caveSkylights.push_back({x, y});
-                if (plan.caveSkylights.size() == 3) return;
+                plan.caveChambers.push_back({x, y});
+                if (plan.caveChambers.size() == 3) return;
             }
 }
 
 void placeWallBeacons(BiomeKitScenePlan& plan, const std::array<StructureKind, kCells>& structKind,
-    const std::array<GroundKind, kCells>& groundKind, bool cave)
+    const std::array<GroundKind, kCells>& groundKind, std::optional<CaveStyle> cave)
 {
     // Light straight, exposed runs on the two rear walls. Leave foreground rims
     // clear of fighters' heads, and don't put lamps in foliage or outside a court.
@@ -127,8 +155,9 @@ void placeWallBeacons(BiomeKitScenePlan& plan, const std::array<StructureKind, k
                     for (int j = 0; j < count; ++j)
                     {
                         const Point lamp = cellAt(start + (2 * j + 1) * length / (2 * count));
+                        const int spacing = cave == CaveStyle::Spring ? 16 : 8;
                         if (std::ranges::none_of(plan.mountedLights, [&](const auto& prev) {
-                                return std::abs(prev.cell.x - lamp.x) + std::abs(prev.cell.y - lamp.y) < 8;
+                                return std::abs(prev.cell.x - lamp.x) + std::abs(prev.cell.y - lamp.y) < spacing;
                             })) plan.mountedLights.push_back({lamp, normal});
                     }
                 }
@@ -139,7 +168,9 @@ void placeWallBeacons(BiomeKitScenePlan& plan, const std::array<StructureKind, k
     if (!cave) return;
     for (const auto& [cell, spill] : plan.mountedLights)
     {
-        // A small patch of reflected firelight connects the rim to the pool on the floor.
+        if (cave == CaveStyle::Volcanic)
+            plan.at(cell.x, cell.y).volcanicEdge = spill.x ? 1 : 2;
+        // Reflected light connects the rim to the pool on the floor.
         // Stop at corners rather than tinting the back of an adjoining passage.
         for (int sign : {-1, 1})
             for (int i = 0; i < 3; ++i)
@@ -147,7 +178,7 @@ void placeWallBeacons(BiomeKitScenePlan& plan, const std::array<StructureKind, k
                 const int x = cell.x + sign * i * spill.y, y = cell.y + sign * i * spill.x;
                 if (x < 0 || y < 0 || x >= kGrid || y >= kGrid || structKind[idx(x, y)] != StructureKind::CaveRock
                     || plan.at(x + spill.x, y + spill.y).occupied) break;
-                plan.at(x, y).beaconWarmth = i == 0 ? 1.f : i == 1 ? .60f : .21f;
+                plan.at(x, y).rimLight = i == 0 ? 1.f : i == 1 ? .60f : .21f;
             }
     }
 }
@@ -1082,6 +1113,11 @@ std::optional<BiomeKitScenePlan> resolveBattlefieldBiomeKit(
                 const int spriteId = (bm == 15)
                     ? (CaveKitSprite::kCaveCapBase + (x % 4) + (y % 4) * 4)
                     : (CaveKitSprite::kCaveCliffBase + bm);
+                // Continue the floor under the rim. A rounded corner exposes a sliver
+                // of this tile even on authored void cells, which remain impassable.
+                if (bm != 15)
+                    plan.cells[cell].ground = {BiomeKitPack::MountainCave,
+                        CaveKitSprite::kGroundCaveFloorBase + (x % 4) + (y % 4) * 4};
                 plan.cells[cell].foregroundPrimary = { BiomeKitPack::MountainCave, spriteId };
                 plan.cells[cell].paperWallSide = { BiomeKitPack::MountainCave, CaveKitSprite::kPaperCaveCliffSide };
                 plan.cells[cell].paperWallCap = { BiomeKitPack::MountainCave, CaveKitSprite::kPaperCaveCap };
@@ -1200,11 +1236,13 @@ std::optional<BiomeKitScenePlan> resolveBattlefieldBiomeKit(
 
     if (mountainCave)
     {
-        if (usesCaveSkylights(theme))
-            placeCaveSkylights(plan);
-        else
-            placeWallBeacons(plan, structKind, groundKind, true);
-        if (!plan.mountedLights.empty()) plan.requiredPacks.push_back(BiomeKitPack::ChessHubs);
+        const auto style = caveStyleForTheme(theme);
+        if (style == CaveStyle::Skylight || style == CaveStyle::Spring || style == CaveStyle::Observatory)
+            placeCaveDetails(plan, style);
+        if (style != CaveStyle::Skylight)
+            placeWallBeacons(plan, structKind, groundKind, style);
+        if (style == CaveStyle::Observatory || !plan.mountedLights.empty())
+            plan.requiredPacks.push_back(BiomeKitPack::ChessHubs);
     }
     if (authoredId == 16)
     {
@@ -1708,7 +1746,7 @@ std::optional<BiomeKitScenePlan> resolveBattlefieldBiomeKit(
             }
     }
     else if ((night || dusk || poorVisibility) && (authoredId == 5 || authoredId == 8 || authoredId == 10))
-        placeWallBeacons(plan, structKind, groundKind, false);
+        placeWallBeacons(plan, structKind, groundKind, std::nullopt);
     else if ((night || dusk) && authoredId == 21)
     {
         // A matched pair on each side of the fighting ring, between the corner drums.
@@ -1717,7 +1755,7 @@ std::optional<BiomeKitScenePlan> resolveBattlefieldBiomeKit(
                 if (structKind[idx(x, y)] == StructureKind::StoneBalustrade)
                     plan.mountedLights.push_back({{x, y}, {x == 20 ? 1 : -1, 0}});
     }
-    if (!plan.mountedLights.empty()) addPack(BiomeKitPack::ChessHubs);
+    if (!mountainCave && !plan.mountedLights.empty()) addPack(BiomeKitPack::ChessHubs);
 
     if (theme != BiomeThemeOverride::None)
     {
@@ -1895,9 +1933,7 @@ std::optional<BiomeKitScenePlan> resolveBattlefieldBiomeKit(
                             // Phase the entire court to the centered inlay, not the map origin.
                             if (observatory && authoredId == 21)
                             {
-                                const int u = x - 27, v = y - 26;
-                                cell.ground.spriteId = (u >= 0 && u < 8 && v >= 0 && v < 8)
-                                    ? ChessHubKitSprite::kStarChart + u + v * 8 : base + (u & 3) + (v & 3) * 4;
+                                cell.ground.spriteId = starPaving(x - 27, y - 26);
                             }
                             addPack(cell.ground.pack);
                         }

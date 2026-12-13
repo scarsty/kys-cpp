@@ -1,5 +1,6 @@
 #include "BattleAtmosphere.h"
 #include "BattleSceneRenderMath.h"
+#include "CaveArt.h"
 #include "ChessBattleMapCatalog.h"
 
 #include <algorithm>
@@ -767,12 +768,30 @@ BattleAtmosphereProfile BattleAtmosphere::profileForBattlefield(
     }
     if (battlefield.biomeArchetype == ChessBattlefieldBiomeArchetype::MountainCave) base = TreasureCavern;
     auto p = stageProfile(stagePreset(theme, base), milestone, base == TempleHall);
-    if (base == TreasureCavern && usesCaveSkylights(theme))
+    if (base == TreasureCavern) p.caveStyle = caveStyleForTheme(theme);
+    switch (p.caveStyle)
     {
+    case CaveStyle::Skylight:
         // Only the light through the roof inherits the season. Keep the cool fill and cavern dust.
         p.sun = {235, 60};
         p.sunShaftColor = stageProfile(stagePreset(theme, SunlitCourtyard), false, false).sunShaftColor;
         p.sunShaftAlpha = 80;
+        break;
+    case CaveStyle::Observatory:
+        p.indoorFill = Color{110, 139, 211, 255};
+        p.particleCount = 39;
+        break;
+    case CaveStyle::Spring:
+        p.indoorFill = Color{119, 185, 194, 255};
+        p.lampAlpha = 44;
+        p.particleCount = 12;
+        break;
+    case CaveStyle::Volcanic:
+        p.indoorFill = Color{183, 134, 133, 255};
+        p.lampAlpha = milestone ? 106 : 79;
+        p.particleCount = milestone ? 44 : 29;
+        break;
+    case CaveStyle::Torch: break;
     }
     if (id == 8 && theme == BiomeThemeOverride::None) p.weather = BattleWeatherKind::TempleIncense;
     return p;
@@ -1403,11 +1422,43 @@ float BattleShadeField::sample(Pointf world) const
     return std::lerp(row(i), row(i + kShadeStride), y - int(y)) * grounded;
 }
 
-Color BattleAtmosphere::caveRockLight(Color base, float warmth)
+Color BattleAtmosphere::caveRockLight(Color base, CaveStyle style, float rimLight)
 {
-    return {static_cast<std::uint8_t>(base.r * std::lerp(.61f, 1.f, warmth)),
-        static_cast<std::uint8_t>(base.g * std::lerp(.76f, .74f, warmth)),
-        static_cast<std::uint8_t>(base.b * std::lerp(1.f, .43f, warmth)), base.a};
+    Color shade{156, 194, 255, 255}, lit{255, 189, 110, 255};
+    if (style == CaveStyle::Observatory)
+    {
+        shade = {115, 131, 219, 255};
+        lit = {117, 241, 255, 255};
+    }
+    else if (style == CaveStyle::Volcanic)
+    {
+        shade = {156, 130, 142, 255};
+        lit = {255, 102, 50, 255};
+    }
+    else if (style == CaveStyle::Spring) shade = {119, 210, 213, 255};
+    auto channel = [rimLight](float c, float a, float b) {
+        return static_cast<std::uint8_t>(c * std::lerp(a, b, rimLight) / 255);
+    };
+    return {channel(base.r, shade.r, lit.r), channel(base.g, shade.g, lit.g),
+        channel(base.b, shade.b, lit.b), base.a};
+}
+
+Color BattleAtmosphere::springReflection(Color base, Pointf world, std::span<const Point> pools, double timeSeconds)
+{
+    constexpr float range = kTileWF * 10;
+    for (const auto cell : pools)
+    {
+        const float dx = world.x - (cell.x - cell.y + kGridF) * kTileWF;
+        const float dy = world.y - (cell.x + cell.y) * kTileWF;
+        const float falloff = 1 - (dx * dx + dy * dy) / (range * range);
+        if (falloff <= 0) continue;
+        const float wave = .5f + .25f * sinWrapped(timeSeconds, 1.77, dx * .018 + dy * .011)
+            + .25f * sinWrapped(timeSeconds, 2.48, dy * .027 - dx * .009);
+        const float shimmer = falloff * wave;
+        base.g = static_cast<std::uint8_t>(std::lerp(float(base.g), 255.f, shimmer));
+        base.b = static_cast<std::uint8_t>(std::lerp(float(base.b), 255.f, shimmer));
+    }
+    return base;
 }
 
 Color BattleAtmosphere::applySpriteLight(Color base, SDL_FColor cloud, float shade, SDL_Color shadowTint)
@@ -1853,11 +1904,14 @@ void BattleAtmosphere::appendSceneLights(const BiomeKitScenePlan& plan, BattleSh
     std::vector<BattleGroundQuad>& pools, std::vector<BattleGroundQuad>& shafts)
 {
     const float elevation = layout == BattleShadowLayout::ClassicIsometric ? kClassicTileCenterOffsetPx : 0.f;
-    for (const auto& cell : plan.caveSkylights)
+    for (const auto& cell : plan.caveChambers)
     {
         const float glow = .93f + .07f * sinWrapped(timeSeconds, .32, cell.x * 7.0 + cell.y * 11.0);
-        appendSunShaft(profile, static_cast<float>(cell.x), static_cast<float>(cell.y), elevation,
-            288.f, 72.f, 2.5f, glow, pools, shafts);
+        const float x = float(cell.x), y = float(cell.y);
+        if (profile.caveStyle == CaveStyle::Spring)
+            appendLightPool(pools, x, y, 3.8f, elevation, {.10f, .85f, .93f, .16f * glow});
+        else
+            appendSunShaft(profile, x, y, elevation, 288.f, 72.f, 2.5f, glow, pools, shafts);
     }
     for (const auto& [cell, spill] : plan.mountedLights)
     {
@@ -1869,9 +1923,83 @@ void BattleAtmosphere::appendSceneLights(const BiomeKitScenePlan& plan, BattleSh
         const float reach = rail ? .68f : anchor.z > 0 ? .5f : 0.f;
         const float x = cell.x + (anchor.y + anchor.x) / (2 * kTileWF) + reach * spill.x;
         const float y = cell.y + (anchor.y - anchor.x) / (2 * kTileWF) + reach * spill.y;
-        const float flicker = .9f + .1f * sinWrapped(timeSeconds, 3.8, cell.x * 7.0 + cell.y * 11.0);
+        const double phase = cell.x * 7.0 + cell.y * 11.0;
+        const bool starlight = profile.caveStyle == CaveStyle::Observatory;
+        const float flicker = starlight ? .82f + .18f * sinWrapped(timeSeconds, .64 + .04 * (cell.x % 5), phase)
+            : .9f + .1f * sinWrapped(timeSeconds, 3.8, phase);
         const auto alpha = static_cast<std::uint8_t>((profile.lampAlpha + (rail ? 16 : cave ? 8 : 6)) * flicker);
-        appendLightPool(pools, x, y, r, elevation, toFColor({255, 147, 52, 255}, alpha), rail ? Point{} : spill);
+        SDL_Color color{255, 147, 52, 255};
+        if (starlight) color = {41, 201, 255, 255};
+        else if (profile.caveStyle == CaveStyle::Volcanic) color = {255, 75, 18, 255};
+        appendLightPool(pools, x, y, r, elevation, toFColor(color, alpha), rail ? Point{} : spill);
+    }
+}
+
+void BattleAtmosphere::buildCaveDetails(const BiomeKitScenePlan& plan, BattleShadowLayout layout,
+    const BattleAtmosphereProfile& profile, double timeSeconds, Pointf viewRight, std::vector<BattleGroundQuad>& details)
+{
+    using namespace CaveArt;
+    details.clear();
+    const float lift = layout == BattleShadowLayout::ClassicIsometric ? kClassicTileCenterOffsetPx : 0.f;
+    auto stamp = [&](Tile tile, float x, float y, float rx, float ry, float alpha, bool transpose = false) {
+        const float u = (left(tile) + .5f) / width, v = (top(tile) + .5f) / height;
+        const float du = float(size - 1) / width, dv = float(size - 1) / height;
+        const auto first = details.size();
+        pushClampedGridQuad(details, x - rx, x + rx, y - ry, y + ry, 0, 1, 0, 1, {1, 1, 1, alpha});
+        if (details.size() == first) return;
+        auto& q = details.back();
+        for (int i = 0; i < 4; ++i)
+        {
+            if (transpose) std::swap(q.u[i], q.v[i]);
+            q.u[i] = u + q.u[i] * du;
+            q.v[i] = v + q.v[i] * dv;
+            q.wy90[i] -= 2 * lift;
+        }
+    };
+    if (profile.caveStyle == CaveStyle::Volcanic)
+    {
+        // Branch out of the cliff foot, staying within the two tiles checked by placeWallBeacons.
+        for (const auto& [cell, spill] : plan.mountedLights)
+        {
+            const double phase = 7.0 * cell.x + 11.0 * cell.y;
+            const float heat = .81f + .12f * sinWrapped(timeSeconds, 1.7, phase)
+                + .07f * sinWrapped(timeSeconds, 4.9, phase * .3);
+            stamp(seam(cell.x + 1, cell.y), cell.x + 1.5f * spill.x, cell.y + 1.5f * spill.y,
+                spill.x ? 1.f : .64f, spill.y ? 1.f : .64f, heat, spill.x != 0);
+        }
+    }
+    else if (profile.caveStyle == CaveStyle::Spring)
+    {
+        for (const auto& cell : plan.caveChambers)
+        {
+            const float x = float(cell.x), y = float(cell.y);
+            const double phase = 7.0 * cell.x + 11.0 * cell.y;
+            stamp(Water, x, y, 2.23f, 1.65f, .91f, cell.y % 2 != 0);
+            const float drift = sinWrapped(timeSeconds, .45, phase);
+            stamp(Mist, x + 1.15f * drift, y - .65f * drift, 2.7f, 1.35f, .24f);
+            stamp(Mist, x - .9f * drift, y + .85f, 1.8f, .76f, .15f);
+            // Impact is phase zero. Gravity accelerates the drop into the same point
+            // from which the rings expand, even under a rotating Paper camera.
+            const float t = float(wrapPositiveD(timeSeconds * .47 + phase * .13, 1.0));
+            if (t < .68f)
+            {
+                const float radius = .10f + 1.29f * t;
+                stamp(Ripple, x, y, radius, radius, .92f * (1 - t / .68f));
+            }
+            else
+            {
+                const float fall = (t - .68f) / .32f;
+                const float z = 155.f * (1 - fall * fall);
+                const float wx = (x - y + kGridF) * kTileWF, wy = (x + y) * kTileWF - 2 * lift;
+                const float u = float(left(Mist) + size / 2) / width;
+                const float v = float(top(Mist) + size / 2) / height;
+                const auto half = viewRight * 2.f;
+                details.push_back({.wx = {wx - half.x, wx + half.x, wx + half.x, wx - half.x},
+                    .wy90 = {wy - half.y, wy + half.y, wy + half.y, wy - half.y}, .u = {u - .12f, u + .12f, u + .12f, u - .12f},
+                    .v = {v - .25f, v - .25f, v + .09f, v + .09f},
+                    .color = {1, 1, 1, std::min(1.f, fall * 6)}, .topZ = z + 6 + 12 * fall, .bottomZ = z});
+            }
+        }
     }
 }
 
@@ -1954,7 +2082,7 @@ void BattleAtmosphere::appendClassicGroundQuads(
         {
             pts[k] = {
                 dstOffsetX + (q.wx[k] - baseWorldX),
-                dstOffsetY + (q.wy90[k] * 0.5f - baseWorldY) - (k < 2 ? q.topZ : 0.f),
+                dstOffsetY + (q.wy90[k] * 0.5f - baseWorldY) - (k < 2 ? q.topZ : q.bottomZ),
             };
             minX = std::min(minX, pts[k].x);
             maxX = std::max(maxX, pts[k].x);
@@ -2186,7 +2314,18 @@ void BattleAtmosphere::appendWeatherParticleGeometry(
             glyph = 0;
             tint = (i % 3 == 0) ? SDL_Color{ 255, 206, 132, 255 } : SDL_Color{ 176, 194, 214, 255 };
             alpha = static_cast<std::uint8_t>(56 + 46 * (0.5f + 0.5f * sinWrapped(timeSeconds, 1.4, r0 * kTwoPiD)));
-            if (profile.preset == BattleAtmospherePreset::StarTerrace)
+            if (profile.caveStyle == CaveStyle::Volcanic)
+            {
+                vy *= 3.4;
+                swayAmp = 13;
+                sizeX *= .72f;
+                sizeY *= 1.35f;
+                tint = i % 3 ? SDL_Color{255, 101, 31, 255} : SDL_Color{255, 201, 96, 255};
+                alpha = static_cast<std::uint8_t>(119 + 86 * sinWrapped(timeSeconds, 3.1, r0 * kTwoPiD));
+            }
+            else if (profile.caveStyle == CaveStyle::Spring)
+                tint = {157, 235, 244, 255};
+            else if (profile.preset == BattleAtmospherePreset::StarTerrace || profile.caveStyle == CaveStyle::Observatory)
             {
                 tint = i % 4 ? SDL_Color{124, 239, 255, 255} : SDL_Color{255, 208, 126, 255};
                 sizeX = sizeY = 4.0f + r3 * 4.0f;

@@ -21,6 +21,75 @@ constexpr double CORPSE_BODY_SCALE_X = 0.5;
 constexpr double CORPSE_BODY_SCALE_Y = 1.0;
 constexpr int ROLE_STATUS_BAR_Y = -120;
 
+void drawCliffMesh(Engine& engine, BattleLightingRenderer& lighting, const BattleFogOfWar& fog,
+    TextureWarpper& tex, Pointf center, Point anchor, Color tint,
+    const BattleSceneRenderMath::CaveCurve& cap, int mask, TextureWarpper* seam, int seamEdge)
+{
+    // Sample the existing isometric tile at its unbent positions. The two visible
+    // sides and the cap share vertices along their rim, including at tile joins.
+    constexpr int n = BattleSceneRenderMath::CaveCurve::steps;
+    std::array<SDL_Vertex, (n + 1) * (n + 1 + 4)> vertices;
+    std::array<Pointf, vertices.size()> world;
+    std::array<FPoint, vertices.size()> screen, uv;
+    std::array<int, 6 * n * (n + 2)> indices;
+    int vertexCount = 0, indexCount = 0;
+    auto* texture = tex.getTexture();
+    const auto origin = tex.sourceOrigin();
+    const SDL_FColor color{tint.r / 255.f, tint.g / 255.f, tint.b / 255.f, tint.a / 255.f};
+    int seamStart{};
+    auto surface = [&](const auto& curve, int rows, int edge, auto position) {
+        const int first = vertexCount;
+        if (edge == seamEdge) seamStart = first;
+        for (int j = 0; j <= rows; ++j)
+            for (int i = 0; i <= n; ++i)
+            {
+                const float u = float(i) / n, v = float(j) / rows;
+                const auto p = position(u, v);
+                const auto shift = curve.offset(u, v);
+                const int k = vertexCount++;
+                screen[k] = {anchor.x + p.x + shift.x, anchor.y + p.y + shift.y * .5f};
+                uv[k] = {origin.x + (tex.dx + p.x) * 2, origin.y + (tex.dy + p.y) * 2};
+                vertices[k] = {screen[k], color, {uv[k].x / texture->w, uv[k].y / texture->h}};
+                const float z = curve.side ? 88.f * (1 - v) : 88.f;
+                world[k] = center + Pointf{p.x, 2 * (p.y + z + KysChess::kClassicTileCenterOffsetPx), z} + shift;
+            }
+        auto batch = std::span(indices).subspan(indexCount, n * rows * 6);
+        BattleSceneRenderMath::writeGridIndices(n, rows, batch);
+        for (auto& index : batch) index += first;
+        indexCount += int(batch.size());
+    };
+    constexpr float top = -88.f - KysChess::kClassicTileCenterOffsetPx;
+    if (!(mask & 2)) surface(cap.edge(1), 1, 1, [](float u, float v) {
+        return FPoint{TILE_W * (1 - u), top + TILE_H * u + 88 * v};
+    });
+    if (!(mask & 4)) surface(cap.edge(2), 1, 2, [](float u, float v) {
+        return FPoint{-TILE_W * u, top + TILE_H * (1 - u) + 88 * v};
+    });
+    surface(cap, n, 0, [](float u, float v) {
+        return FPoint{TILE_W * (u - v), top + TILE_H * (u + v - 1)};
+    });
+    engine.renderTexturedGeometry(texture, std::span(vertices).first(vertexCount), std::span(indices).first(indexCount));
+    if (fog.hasLights())
+        lighting.drawSurface(texture, fog, std::span(world).first(vertexCount), std::span(screen).first(vertexCount),
+            std::span(uv).first(vertexCount), std::span(indices).first(indexCount));
+    if (seam)
+    {
+        // Reuse the lit wall's projected vertices, including its isometric shear and curved ends.
+        auto* atlas = seam->getTexture();
+        const auto src = seam->sourceRect();
+        auto face = std::span(vertices).subspan(seamStart, 2 * (n + 1));
+        for (int j = 0; j <= 1; ++j)
+            for (int i = 0; i <= n; ++i)
+            {
+                auto& vertex = face[j * (n + 1) + i];
+                vertex.color = {1, 1, 1, 1};
+                vertex.tex_coord = {(src.x + src.w * float(i) / n) / atlas->w, float(src.y + src.h * j) / atlas->h};
+            }
+        BattleSceneRenderMath::writeGridIndices(n, 1, std::span(indices).first(6 * n));
+        engine.renderTexturedGeometry(atlas, face, std::span(indices).first(6 * n));
+    }
+}
+
 double corpseShadowY(const Pointf& position, const TextureWarpper& tex)
 {
     return BattleSceneRenderCommon::renderGroundY(position) + tex.dy * CORPSE_SHADOW_Y_OFFSET_RATIO;
@@ -170,20 +239,34 @@ void BattleSceneClassicRenderer::updateClassicBuildings(const Context& ctx, Poin
                         .tex = texture,
                         .p = {float(position.x), float(position.y)},
                         .color = ref.pack == KysChess::BiomeKitPack::MountainCave
-                            ? KysChess::BattleAtmosphere::caveRockLight({255, 255, 255, 255}, cell.beaconWarmth)
+                            ? ctx.atmosphere.caveRockLight({255, 255, 255, 255}, cell.rimLight)
                             : Color{255, 255, 255, 255},
                         .scale = KysChess::kBiomeKitSpriteScale,
                         .selfLit = ref.pack == KysChess::BiomeKitPack::MountainCave || ctx.atmosphere.selfLit(ref),
                         .animationPhase = animPhase,
                         .silhouetteOpacity = ctx.atmosphere.silhouetteOpacity(ref),
                     });
+                    if (BattleSceneRenderMath::isBiomeKitCaveRock(cell) && ref.pack == KysChess::BiomeKitPack::MountainCave)
+                    {
+                        auto& rock = classic_buildings_.back();
+                        rock.curve = BattleSceneRenderMath::CaveCurve::cap(kitPlan, x, y);
+                        const int mask = ref.spriteId - KysChess::CaveKitSprite::kCaveCliffBase;
+                        rock.caveMask = mask < 0 ? 15 : mask;
+                        if (cell.volcanicEdge)
+                        {
+                            rock.seamEdge = cell.volcanicEdge;
+                            rock.seam = ctx.atmosphere.volcanicSeam(x, y);
+                        }
+                    }
                 }
             }
         }
     if (!kitPlan.mountedLights.empty())
     {
-        auto* beacon = BattleSceneMapState::resolveBiomeKitTexture(KysChess::kMountedBeacon);
+        auto* beacon = BattleSceneMapState::resolveBiomeKitTexture(kitPlan.mountedLightSprite);
         if (!beacon) { classic_building_center_.reset(); return; }
+        const auto placement = BattleSceneRenderMath::mountedPlacement(ctx.atmosphere.caveStyle(),
+            beacon->dx, beacon->dy, {1, 0, 0});
         for (const auto& light : kitPlan.mountedLights)
         {
             const auto cell = light.cell;
@@ -191,7 +274,7 @@ void BattleSceneClassicRenderer::updateClassicBuildings(const Context& ctx, Poin
                 -ctx.viewSumRegion - 4, ctx.viewSumRegion + 15)) continue;
             const auto p = ctx.battleMap.pos45To90(cell.x, cell.y) + KysChess::BattleAtmosphere::beaconAnchor(
                 kitPlan.at(cell.x, cell.y), light.spill, KysChess::BattleShadowLayout::ClassicIsometric);
-            classic_buildings_.push_back({.tex = beacon, .p = p, .scale = KysChess::kBiomeKitSpriteScale, .selfLit = true});
+            classic_buildings_.push_back({.tex = beacon, .p = p + placement.offset, .scale = placement.scale, .selfLit = true});
         }
     }
 }
@@ -624,6 +707,8 @@ void BattleSceneClassicRenderer::draw(const Context& ctx, std::pmr::memory_resou
         }
 
         double scaley = 1;
+        if (ctx.atmosphere.caveStyle() == KysChess::CaveStyle::Spring && d.selfLit && d.animationPhase)
+            d.color = KysChess::BattleAtmosphere::springReflection(d.color, d.p, kitPlan.caveChambers, atmosphereTimeSec);
         if (fogActive && d.shadow == 0 && d.unitId < 0 && !d.emissive)
             d.color = fog.spriteLight(d.p, d.color);
         if (!d.emissive && !d.white && !d.selfLit)
@@ -648,6 +733,12 @@ void BattleSceneClassicRenderer::draw(const Context& ctx, std::pmr::memory_resou
                 {float(d.tex->w), float(d.tex->h)}, {float(d.tex->dx), float(d.tex->dy)},
                 {float(scalex), float(zoomY)}, 0);
             renderPosition = {int(std::round(anchored.x)), int(std::round(anchored.y))};
+        }
+        if (d.curve.curved || d.seam)
+        {
+            drawCliffMesh(*engine, ctx.lightingRenderer, fog, *d.tex, d.p, renderPosition, d.color,
+                d.curve, d.caveMask, d.seam, d.seamEdge);
+            continue;
         }
         TextureManager::getInstance()->renderTexture(d.tex,
             renderPosition.x,

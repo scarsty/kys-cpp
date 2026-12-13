@@ -7,6 +7,7 @@
 #include "BattlePresentationEffects.h"
 #include "BattleSceneInspector.h"
 #include "BattleSceneMapState.h"
+#include "BattleSceneRenderMath.h"
 #include "BattleSceneRenderCommon.h"
 #include "BattleSceneUnitStore.h"
 #include "BattleStatusVfx.h"
@@ -79,6 +80,10 @@ private:
         bool selfLit{};
         std::optional<int> animationPhase;
         float silhouetteOpacity{};
+        BattleSceneRenderMath::CaveCurve curve;
+        int caveMask{};
+        TextureWarpper* seam{};
+        int seamEdge{};
     };
 
     void updateClassicBuildings(const Context& ctx, Point cameraCell);

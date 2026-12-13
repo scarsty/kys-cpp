@@ -492,6 +492,148 @@ inline std::array<Pointf, 4> paperCaveCellCorners(int ix, int iy, int coordCount
     };
 }
 
+// Scale about the foot of the pillar, retaining the original texture and atlas UVs for lighting.
+struct MountedPlacement
+{
+    float scale;
+    Pointf offset;
+};
+
+inline MountedPlacement mountedPlacement(KysChess::CaveStyle style, int dx, int dy, Pointf right)
+{
+    const float factor = style == KysChess::CaveStyle::Observatory ? .61f : 1.f;
+    const auto pivot = right * float(dx) - Pointf{0, 0, dy - KysChess::kClassicTileCenterOffsetPx};
+    return {KysChess::kBiomeKitSpriteScale * factor, pivot * (1 - factor)};
+}
+
+inline std::array<Pointf, 4> caveFixtureQuad(Pointf anchor, Pointf right, int dx, int dy, float width, float height)
+{
+    const auto topLeft = anchor - right * float(dx) + Pointf{0, 0, float(dy)};
+    const auto topRight = topLeft + right * width;
+    const Pointf down{0, 0, -height};
+    return {topLeft, topRight, topRight + down, topLeft + down};
+}
+
+inline bool wallFacesCamera(const std::array<Pointf, 4>& face, Pointf eye)
+{
+    const auto edge = face[1] - face[0], view = eye - face[0];
+    return edge.y * view.x - edge.x * view.y > 0;
+}
+
+// A corner belongs to all four incident cells. Move it toward the lone rock
+// (convex) or lone floor (concave), never across a straight or diagonal join.
+struct CaveCurve
+{
+    static constexpr int steps = 4;
+    static constexpr float maxShift = 12.f;
+    std::array<FPoint, 4> shift{};
+    bool side{};
+    bool curved{};
+
+    static CaveCurve cap(const KysChess::BiomeKitScenePlan& plan, int x, int y)
+    {
+        CaveCurve curve;
+        for (int i = 0; i < 4; ++i)
+        {
+            const int vx = x + (i == 1 || i == 2), vy = y + (i >= 2);
+            if (vx == 0 || vy == 0 || vx == plan.kGridSize || vy == plan.kGridSize) continue;
+            int count = 0, sx = 0, sy = 0;
+            for (int u : {-1, 1})
+                for (int v : {-1, 1})
+                    if (isBiomeKitCaveRock(plan.at(vx + (u - 1) / 2, vy + (v - 1) / 2)))
+                    {
+                        ++count;
+                        sx += u;
+                        sy += v;
+                    }
+            if (count != 1 && count != 3) continue;
+            // One sixth of a cell along both grid axes, in the 36px world projection.
+            const float amount = count == 1 ? maxShift * .5f : -maxShift * .5f;
+            curve.shift[i] = {(sx - sy) * amount, (sx + sy) * amount};
+            curve.curved = true;
+        }
+        return curve;
+    }
+
+    CaveCurve edge(int i) const
+    {
+        const auto a = shift[i], b = shift[(i + 1) % 4];
+        return {{a, b, b, a}, true, a.x != 0 || a.y != 0 || b.x != 0 || b.y != 0};
+    }
+
+    Pointf offset(float u, float v) const
+    {
+        const auto& d = shift[v < .5f ? (u < .5f ? 0 : 1) : (u < .5f ? 3 : 2)];
+        const float weight = (2 * u - 1) * (side ? 1.f : 2 * v - 1);
+        return {d.x * weight * weight, d.y * weight * weight, 0};
+    }
+};
+
+// Signed distance from a fighter sightline to the projected rock boundary.
+// Use the same four segments as the surface mesh, including for concave caps.
+inline float caveSightlineDistance(const std::array<Pointf, 4>& face, const CaveCurve& curve,
+    Pointf eye, Pointf target)
+{
+    const auto ray = target - eye;
+    const auto dot = [](Pointf a, Pointf b) { return a.x * b.x + a.y * b.y + a.z * b.z; };
+    constexpr float miss = -1e6f;
+    auto intersect = [&](Pointf origin, Pointf u, Pointf v, int segment) {
+        const Pointf normal{u.y * v.z - u.z * v.y, u.z * v.x - u.x * v.z, u.x * v.y - u.y * v.x};
+        const float denom = dot(normal, ray);
+        if (std::abs(denom) < .001f) return miss;
+        const float t = dot(normal, origin - eye) / denom;
+        if (t <= 0 || t >= 1) return miss;
+        const auto hit = eye + ray * t;
+        auto edgeDistance = [&](Pointf axis) {
+            const float length = float(axis.norm());
+            const float along = dot(hit - origin, axis) / length;
+            return std::min(along, length - along);
+        };
+        if (segment >= 0)
+        {
+            // Internal subdivisions aren't exposed edges. Only feather the two
+            // ends of the wall, never an extension of a middle segment.
+            const float length = float(u.norm());
+            const float along = dot(hit - origin, u) / length;
+            if ((along < 0 && segment > 0) || (along > length && segment + 1 < CaveCurve::steps)) return miss;
+            return std::min({edgeDistance(v), along + segment * length, (CaveCurve::steps - segment) * length - along});
+        }
+        const float d = std::min(edgeDistance(u), edgeDistance(v));
+        if (!curve.curved || d < -2 * CaveCurve::maxShift) return d;
+        bool inside = false;
+        float nearest = 1e12f;
+        for (int i = 0; i < 4; ++i)
+        {
+            auto a = face[i] + Pointf{curve.shift[i].x, curve.shift[i].y, 0};
+            const auto edge = curve.edge(i);
+            for (int j = 1; j <= CaveCurve::steps; ++j)
+            {
+                const float s = float(j) / CaveCurve::steps;
+                const auto b = face[i] + (face[(i + 1) % 4] - face[i]) * s + edge.offset(s, 0);
+                if ((a.y > hit.y) != (b.y > hit.y) && hit.x < a.x + (hit.y - a.y) * (b.x - a.x) / (b.y - a.y))
+                    inside = !inside;
+                const auto ab = b - a;
+                const auto delta = hit - a - ab * std::clamp(dot(hit - a, ab) / dot(ab, ab), 0.f, 1.f);
+                nearest = std::min(nearest, dot(delta, delta));
+                a = b;
+            }
+        }
+        return (inside ? 1.f : -1.f) * std::sqrt(nearest);
+    };
+    const auto u = face[1] - face[0], v = face[3] - face[0];
+    if (!curve.curved || !curve.side) return intersect(face[0], u, v, -1);
+    float distance = miss;
+    auto a = face[0] + curve.offset(0, 0);
+    for (int i = 1; i <= CaveCurve::steps; ++i)
+    {
+        const float s = float(i) / CaveCurve::steps;
+        const auto b = face[0] + u * s + curve.offset(s, 0);
+        distance = std::max(distance, intersect(a, b - a, v, i - 1));
+        a = b;
+    }
+    return distance;
+}
+
 struct PaperWallEdgeSlice
 {
     float bottomZ{};

@@ -128,6 +128,9 @@
     <ClCompile Include="BattleAtmosphere.cpp">
       <Filter>battle</Filter>
     </ClCompile>
+    <ClCompile Include="CaveArt.cpp">
+      <Filter>battle</Filter>
+    </ClCompile>
     <ClCompile Include="BattleAtmosphereRenderer.cpp">
       <Filter>battle</Filter>
     </ClCompile>
@@ -305,6 +308,9 @@
       <Filter>battle</Filter>
     </ClInclude>
     <ClInclude Include="BattleAtmosphereRenderer.h">
+      <Filter>battle</Filter>
+    </ClInclude>
+    <ClInclude Include="CaveArt.h">
       <Filter>battle</Filter>
     </ClInclude>
     <ClInclude Include="BattleFogOfWar.h">

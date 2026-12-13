@@ -1,8 +1,10 @@
 #include "BattleAtmosphere.h"
 #include "BattleAtmosphereRenderer.h"
 #include "BattleSceneRenderMath.h"
+#include "BattlefieldData.h"
 #include "BiomeKit.h"
 #include "Camera.h"
+#include "CaveArt.h"
 #include "ChessBattleMapCatalog.h"
 #include "PaperSky.h"
 
@@ -111,7 +113,69 @@ TEST_CASE("The Sanctum uses open sky on the river and room lighting only under c
     }
 }
 
-TEST_CASE("Seasonal cave skylights replace torches and land in open chambers", "[chess][atmosphere]")
+TEST_CASE("Cave atlas tiles have visible interiors and transparent gutters", "[chess][atmosphere]")
+{
+    using namespace CaveArt;
+    const auto pixels = generateAtlas();
+    REQUIRE(pixels.size() == width * height * 4);
+    for (const auto tile : {Water, Ripple, Mist, Fissure, Fork, Vent})
+    {
+        CAPTURE(tile);
+        bool content = false, bleed = false;
+        for (int y = 0; y < CaveArt::size; ++y)
+            for (int x = 0; x < CaveArt::size; ++x)
+            {
+                const int i = 4 * ((top(tile) + y) * width + left(tile) + x);
+                if (!pixels[i + 3]) continue;
+                if (x == 0 || y == 0 || x == CaveArt::size - 1 || y == CaveArt::size - 1) bleed = true;
+                content |= pixels[i] || pixels[i + 1] || pixels[i + 2];
+            }
+        CHECK(content);
+        CHECK_FALSE(bleed);
+    }
+    CHECK(seam(0, 0) == Fissure);
+    CHECK(seam(1, 0) == Fork);
+    CHECK(seam(0, 1) == Vent);
+}
+
+TEST_CASE("Spring drops face the rotating camera and reflections stay near the water", "[chess][atmosphere]")
+{
+    BiomeKitScenePlan plan;
+    plan.caveChambers.push_back({20, 20});
+    BattleAtmosphereProfile profile;
+    profile.caveStyle = CaveStyle::Spring;
+    std::vector<BattleGroundQuad> details;
+    const Pointf center{2304, 1440, 0};
+    for (const auto offset : {Pointf{300, 0, 200}, Pointf{0, 300, 200}, Pointf{-300, 0, 200}})
+    {
+        Camera camera(center + offset, center, 1280, 720, 50, 8);
+        BattleAtmosphere::buildCaveDetails(plan, BattleShadowLayout::Paper25D, profile, 0, camera.right(), details);
+        REQUIRE(details.size() == 4);
+        const auto& drop = details.back();
+        REQUIRE(drop.topZ > drop.bottomZ);
+        REQUIRE(drop.bottomZ > 0);
+        const auto a = camera.project({drop.wx[0], drop.wy90[0], drop.topZ});
+        const auto b = camera.project({drop.wx[1], drop.wy90[1], drop.topZ});
+        CHECK(b.x - a.x > 1);
+        CHECK(drop.wx[0] + drop.wx[1] == 2 * center.x);
+        CHECK(drop.wy90[0] + drop.wy90[1] == 2 * center.y);
+    }
+    const Color base{100, 100, 100, 87};
+    const auto nearPool = BattleAtmosphere::springReflection(base, center, plan.caveChambers, 0);
+    CHECK(nearPool.g > base.g);
+    CHECK(nearPool.b > base.b);
+    CHECK(nearPool.a == base.a);
+    CHECK(BattleAtmosphere::springReflection(base, {0, 0, 0}, plan.caveChambers, 0).g == base.g);
+    for (auto style : {CaveStyle::Torch, CaveStyle::Skylight, CaveStyle::Spring, CaveStyle::Observatory, CaveStyle::Volcanic})
+    {
+        const auto rim = BattleAtmosphere::caveRockLight(base, style, 1);
+        CHECK(rim.a == base.a);
+        CHECK((rim.b > rim.r) == (style == CaveStyle::Observatory));
+        CHECK((rim.g < 50) == (style == CaveStyle::Volcanic));
+    }
+}
+
+TEST_CASE("Cave themes preserve the narrow passage and place lights in open chambers", "[chess][atmosphere]")
 {
     using enum BiomeThemeOverride;
     ChessBattlefieldDefinition cave{.id = 16};
@@ -125,13 +189,26 @@ TEST_CASE("Seasonal cave skylights replace torches and land in open chambers", "
     for (auto archetype : {ChessBattlefieldBiomeArchetype::Auto, ChessBattlefieldBiomeArchetype::MountainCave})
     {
         cave.biomeArchetype = archetype;
+        const BattlefieldData terrain(&cave);
+        auto checkPassage = [&](const BiomeKitScenePlan& plan) {
+            for (int x = 16; x <= 44; ++x)
+                for (int y = 23; y <= 25; ++y)
+                {
+                    CAPTURE(x, y);
+                    const bool open = x <= 24 || x >= 36 || y == 24;
+                    CHECK(terrain.canWalk(x, y) == open);
+                    CHECK(plan.at(x, y).occupied == !open);
+                    CHECK(BattleSceneRenderMath::isBiomeKitCaveRock(plan.at(x, y)) == !open);
+                }
+        };
         for (auto theme : {SpringBamboo, PeachValley, SnowPeak})
         {
             const auto plan = resolveBattlefieldBiomeKit(cave, theme);
             REQUIRE(plan);
+            checkPassage(*plan);
             CHECK(plan->mountedLights.empty());
-            CHECK(std::ranges::none_of(plan->cells, [](const auto& c) { return c.beaconWarmth > 0; }));
-            REQUIRE(plan->caveSkylights.size() == 2);
+            CHECK(std::ranges::none_of(plan->cells, [](const auto& c) { return c.rimLight > 0; }));
+            REQUIRE(plan->caveChambers.size() == 2);
             const auto profile = BattleAtmosphere::profileForBattlefield(cave, theme, true);
             CHECK(profile.indoorFill.has_value());
             CHECK(profile.weather == BattleWeatherKind::CavernDust);
@@ -146,7 +223,7 @@ TEST_CASE("Seasonal cave skylights replace torches and land in open chambers", "
                 for (size_t i = 0; i < shafts.size(); ++i)
                 {
                     const auto& beam = shafts[i];
-                    const auto cell = plan->caveSkylights[i];
+                    const auto cell = plan->caveChambers[i];
                     CHECK((cell.x <= 24 || cell.x >= 36));
                     CHECK_FALSE(plan->at(cell.x, cell.y).occupied);
                     CHECK(beam.topZ > 0);
@@ -163,9 +240,39 @@ TEST_CASE("Seasonal cave skylights replace torches and land in open chambers", "
         {
             const auto plan = resolveBattlefieldBiomeKit(cave, theme);
             REQUIRE(plan);
-            CHECK(plan->caveSkylights.empty());
+            checkPassage(*plan);
+            CHECK(plan->caveChambers.empty() == (theme != JiangnanRiverside));
             CHECK_FALSE(plan->mountedLights.empty());
-            CHECK(BattleAtmosphere::profileForBattlefield(cave, theme, false).sunShaftAlpha == 0);
+            const auto profile = BattleAtmosphere::profileForBattlefield(cave, theme, false);
+            CHECK(profile.sunShaftAlpha == 0);
+            CHECK(std::ranges::contains(plan->requiredPacks, plan->mountedLightSprite.pack));
+            for (auto layout : {BattleShadowLayout::ClassicIsometric, BattleShadowLayout::Paper25D})
+            {
+                std::vector<BattleGroundQuad> pools, shafts, details;
+                BattleAtmosphere::appendSceneLights(*plan, layout, profile, 1.5, pools, shafts);
+                CHECK(shafts.empty());
+                REQUIRE(pools.size() == plan->mountedLights.size() + plan->caveChambers.size());
+                BattleAtmosphere::buildCaveDetails(*plan, layout, profile, 1.5, {1, 0, 0}, details);
+                if (theme == JiangnanRiverside)
+                {
+                    CHECK(profile.caveStyle == CaveStyle::Spring);
+                    CHECK(pools.front().color.g > pools.front().color.r);
+                    CHECK(pools.back().color.r > pools.back().color.g);
+                    CHECK(details.size() == 8);
+                }
+                else if (theme == SanctumGauntlet)
+                {
+                    CHECK(profile.caveStyle == CaveStyle::Volcanic);
+                    CHECK(details.size() == plan->mountedLights.size());
+                    CHECK(pools.front().color.r > 3 * pools.front().color.g);
+                    CHECK(BattleAtmosphere::profileForBattlefield(cave, theme, true).lampAlpha > profile.lampAlpha);
+                }
+                else
+                {
+                    CHECK(details.empty());
+                    CHECK((pools.front().color.b > pools.front().color.r) == (theme == StarTerrace));
+                }
+            }
         }
     }
 }
