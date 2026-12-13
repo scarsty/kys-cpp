@@ -25,11 +25,22 @@ public:
         bool milestone = false);
     KysChess::BattleAtmospherePreset preset() const { return profile_.preset; }
     KysChess::CaveStyle caveStyle() const { return profile_.caveStyle; }
-    Color caveRockLight(Color base, float rimLight) const
+    Color caveRockLight(Color base) const
     {
-        return KysChess::BattleAtmosphere::caveRockLight(base, caveStyle(), rimLight);
+        return KysChess::BattleAtmosphere::caveRockLight(base, caveStyle());
     }
-    TextureWarpper* volcanicSeam(int x, int y);
+    struct CaveWallLight
+    {
+        Texture* texture{};
+        Rect source{};
+        Texture* ornament{};
+        Rect crop{};
+        Point mount{};
+        int edge{};
+        float ornamentSize{};
+        bool inset{};
+    };
+    CaveWallLight caveWallLight(int x, int y, const KysChess::BiomeKitCellLayers& wall, TextureWarpper* ornament);
     const KysChess::BattleSunLight& sunLight() const { return profile_.sun; }
     void setSunLight(KysChess::BattleSunLight sun) { profile_.sun = sun; }
     static bool selfLit(KysChess::BiomeKitSpriteRef ref)
@@ -167,7 +178,6 @@ private:
     TexturePtr sun_shaft_tex_{ nullptr, SDL_DestroyTexture };
     TexturePtr weather_atlas_tex_{ nullptr, SDL_DestroyTexture };
     TexturePtr cave_atlas_{ nullptr, SDL_DestroyTexture };
-    std::array<TextureWarpper, 3> volcanic_seams_;
 };
 
 #endif // KYS_SRC_BATTLE_ATMOSPHERE_RENDERER_H

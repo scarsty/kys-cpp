@@ -85,4 +85,11 @@ def build(spec: PackSpec) -> dict[int, Sprite]:
     # 48..49: Paper 2.5D extruded basalt cliff face & obsidian rock cap
     sprites[48] = make_paper_wall_face(cliff_tex[:, 128:448], 128, 208, bottom_ao=0.30)
     sprites[49] = make_paper_wall_cap(cap_tex[:, 128:616], size=128, bevel_strength=0.08)
+    # Four consecutive faces in both views. Keep the heat at the foot of the wall.
+    basalt = make_seamless_wrap(load_pixels(spec.source("sanctum_basalt")), 0.04, vertical=False)
+    # Preserve the painted embers when the strip shrinks to 144 screen pixels.
+    depth = np.linspace(0, 1, basalt.shape[0], dtype=np.float32)[:, None]
+    heat = np.maximum(basalt[..., 0] - basalt[..., 1] - 3, 0) * np.clip((depth - 0.45) * 3, 0, 1)
+    basalt += heat[..., None] * np.array([5.5, 1.45, 0.0], dtype=np.float32)
+    sprites[50] = make_paper_wall_face(basalt, 4 * 128, 208, bottom_ao=0.08)
     return sprites

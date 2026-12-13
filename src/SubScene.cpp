@@ -489,7 +489,7 @@ void SubScene::drawBackground()
                     const bool focal = !ref.valid() || isHostSprite(ref) || goSet
                         || (hub && ix == hub->rewardAnchor.x && iy == hub->rewardAnchor.y);
                     if (ref.pack == KysChess::BiomeKitPack::MountainCave)
-                        info.c = atmosphere_.caveRockLight(info.c, biome_kit_plan_->at(ix, iy).rimLight);
+                        info.c = atmosphere_.caveRockLight(info.c);
                     else if (!atmosphere_.selfLit(ref))
                         info.c = atmosphere_.spriteLight(world, info.c, focal);
                     if (ref.valid()) info.animationPhase = ix * 3 + iy * 5;

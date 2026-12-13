@@ -81,9 +81,10 @@ private:
         std::optional<int> animationPhase;
         float silhouetteOpacity{};
         BattleSceneRenderMath::CaveCurve curve;
-        int caveMask{};
-        TextureWarpper* seam{};
-        int seamEdge{};
+        int caveMask = -1;
+        TextureWarpper* basalt{};
+        Point caveCell{};
+        BattleAtmosphereRenderer::CaveWallLight wallLight;
     };
 
     void updateClassicBuildings(const Context& ctx, Point cameraCell);

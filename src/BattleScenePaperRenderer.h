@@ -111,8 +111,15 @@ private:
         std::array<FPoint, 4> source{};
         bool hasQuad{};
         bool caveRock{};
-        bool volcanicSeam{};
+        struct WallLight
+        {
+            std::size_t support;
+            Point mount;
+            bool ornament{};
+        };
+        std::optional<WallLight> wallLight;
         BattleSceneRenderMath::CaveCurve curve;
+        bool receivesLocalLight() const { return !wallLight && (!caveRock || curve.side); }
         Color color{255, 255, 255, 255};
         std::uint8_t alpha = 255;
         int rot{};

@@ -76,6 +76,30 @@ TEST_CASE("Observatory caves fit a complete star chart without changing collisio
     }
 }
 
+TEST_CASE("Sanctum basalt wraps continuously along walls and around corners", "[chess][biome_kit]")
+{
+    using BattleSceneRenderMath::basaltFace;
+    const Rect strip{57, 23, 512, 208};
+    const Point step[] = {{1, 0}, {0, 1}, {-1, 0}, {0, -1}};
+    for (int x = 20; x < 24; ++x)
+        for (int edge = 0; edge < 4; ++edge)
+        {
+            CAPTURE(x, edge);
+            const auto face = basaltFace(strip, {x, 21}, edge);
+            CHECK(std::abs(face.w) == 128);
+            CHECK(face.y == strip.y);
+            CHECK(face.h == strip.h);
+            const auto next = basaltFace(strip, {x + step[edge].x, 21 + step[edge].y}, edge);
+            const auto corner = basaltFace(strip, {x, 21}, (edge + 1) % 4);
+            const int insideEdge = (edge + 3) % 4;
+            const auto inside = basaltFace(strip, Point{x, 21} + step[edge] + step[insideEdge], insideEdge);
+            const int end = (face.x + face.w - strip.x) % strip.w;
+            CHECK(end == (next.x - strip.x) % strip.w);
+            CHECK(end == (corner.x - strip.x) % strip.w);
+            CHECK(end == (inside.x - strip.x) % strip.w);
+        }
+}
+
 TEST_CASE("Cave contours keep all shared edges welded and diagonal contacts intact", "[chess][biome_kit]")
 {
     using BattleSceneRenderMath::CaveCurve;
@@ -139,19 +163,11 @@ TEST_CASE("Cave occlusion follows the curved cap and wall from either side", "[c
     CHECK(caveSightlineDistance(cap, concave, {2304, 2200, 160}, {2304, 2200, 0}) < -12);
 }
 
-TEST_CASE("Cave pillars fade above the supporting cap and fissures face only the lit passage", "[chess][biome_kit]")
+TEST_CASE("Cave wall lights face the passage and never obstruct sight above the cap", "[chess][biome_kit]")
 {
     using namespace BattleSceneRenderMath;
-    const Pointf right{1, 0, 0};
-    const auto placement = mountedPlacement(CaveStyle::Observatory, 61, 162, right);
-    const auto fixture = caveFixtureQuad(Pointf{2304, 2304, 68} + placement.offset, right, 61, 162,
-        244 * placement.scale, 393 * placement.scale);
     auto cap = paperCaveCellCorners(32, 32, 64, 36);
     for (auto& corner : cap) corner.z = 84;
-    const Pointf eye{2304, 2200, 180}, torso{2304, 2408, 100};
-    CHECK(caveSightlineDistance(cap, {}, eye, torso) < 0);
-    CHECK(caveSightlineDistance(fixture, {}, eye, torso) > 0);
-    CHECK(caveSightlineDistance(fixture, {}, eye, {2304, 2270, 100}) < 0);
     for (int i : {1, 2})
     {
         const std::array<Pointf, 4> face{cap[i], cap[i+1], cap[i+1] - Pointf{0, 0, 84}, cap[i] - Pointf{0, 0, 84}};
@@ -159,6 +175,11 @@ TEST_CASE("Cave pillars fade above the supporting cap and fissures face only the
         const Pointf outward{i == 1 ? 36.f : -36.f, 36, 0};
         CHECK(wallFacesCamera(face, center + outward));
         CHECK_FALSE(wallFacesCamera(face, center - outward));
+        for (float z : {54.f, 125.f})
+        {
+            const auto target = center + Pointf{0, 0, z};
+            CHECK((caveSightlineDistance(face, {}, target + outward, target) > 0) == (z < 84));
+        }
     }
 }
 

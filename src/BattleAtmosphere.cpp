@@ -787,8 +787,7 @@ BattleAtmosphereProfile BattleAtmosphere::profileForBattlefield(
         p.particleCount = 12;
         break;
     case CaveStyle::Volcanic:
-        p.indoorFill = Color{183, 134, 133, 255};
-        p.lampAlpha = milestone ? 106 : 79;
+        p.indoorFill = milestone ? Color{157, 120, 108, 255} : Color{147, 119, 112, 255};
         p.particleCount = milestone ? 44 : 29;
         break;
     case CaveStyle::Torch: break;
@@ -1422,25 +1421,23 @@ float BattleShadeField::sample(Pointf world) const
     return std::lerp(row(i), row(i + kShadeStride), y - int(y)) * grounded;
 }
 
-Color BattleAtmosphere::caveRockLight(Color base, CaveStyle style, float rimLight)
+Color BattleAtmosphere::caveRockLight(Color base, CaveStyle style)
 {
-    Color shade{156, 194, 255, 255}, lit{255, 189, 110, 255};
-    if (style == CaveStyle::Observatory)
-    {
-        shade = {115, 131, 219, 255};
-        lit = {117, 241, 255, 255};
-    }
-    else if (style == CaveStyle::Volcanic)
-    {
-        shade = {156, 130, 142, 255};
-        lit = {255, 102, 50, 255};
-    }
+    Color shade{156, 194, 255, 255};
+    if (style == CaveStyle::Observatory) shade = {115, 131, 219, 255};
+    else if (style == CaveStyle::Volcanic) shade = {156, 130, 142, 255};
     else if (style == CaveStyle::Spring) shade = {119, 210, 213, 255};
-    auto channel = [rimLight](float c, float a, float b) {
-        return static_cast<std::uint8_t>(c * std::lerp(a, b, rimLight) / 255);
-    };
-    return {channel(base.r, shade.r, lit.r), channel(base.g, shade.g, lit.g),
-        channel(base.b, shade.b, lit.b), base.a};
+    return {std::uint8_t(base.r * shade.r / 255), std::uint8_t(base.g * shade.g / 255),
+        std::uint8_t(base.b * shade.b / 255), base.a};
+}
+
+Color BattleAtmosphere::caveCapLight(Color rock)
+{
+    // The continuous ceiling lies outside the playable space. Sampling ground
+    // visibility once per cap would reveal bright diamonds at exposed corners.
+    constexpr float shade = .62f;
+    return {std::uint8_t(rock.r * shade), std::uint8_t(rock.g * shade),
+        std::uint8_t(rock.b * shade), rock.a};
 }
 
 Color BattleAtmosphere::springReflection(Color base, Pointf world, std::span<const Point> pools, double timeSeconds)
@@ -1889,7 +1886,9 @@ Pointf BattleAtmosphere::beaconAnchor(const BiomeKitCellLayers& support, Point s
 {
     const bool paper = layout == BattleShadowLayout::Paper25D;
     if (support.paperRail.valid()) return {0, 0, RiversideKitSprite::kPaperRailHeight};
-    if (BattleSceneRenderMath::isBiomeKitCaveRock(support)) return {0, 0, paper ? support.paperWallHeight : 88.f};
+    if (BattleSceneRenderMath::isBiomeKitCaveRock(support))
+        return {(spill.x - spill.y) * kTileWF * .5f, (spill.x + spill.y) * kTileWF * .5f,
+            CaveArt::mountHeight * (paper ? support.paperWallHeight : 88.f)};
     const float center = paper ? kTileWF : 0.f;
     if (support.paperWallCap.spriteId == PalaceKitSprite::kPaperBalustradeCap
         && support.paperWallCap.pack == BiomeKitPack::PalaceEstate)
@@ -1897,6 +1896,14 @@ Pointf BattleAtmosphere::beaconAnchor(const BiomeKitCellLayers& support, Point s
     // Tall tiled roofs can't support stone lanterns. Seat them against the wall at floor level.
     const float reach = (paper ? .73f : .49f) * kTileWF;
     return {(spill.x - spill.y) * reach, center + (spill.x + spill.y) * reach, 0};
+}
+
+float BattleAtmosphere::lampFlicker(CaveStyle style, Point cell, double timeSeconds)
+{
+    const double phase = cell.x * 7.0 + cell.y * 11.0;
+    if (style == CaveStyle::Observatory)
+        return .82f + .18f * sinWrapped(timeSeconds, .64 + .04 * (cell.x % 5), phase);
+    return .9f + .1f * sinWrapped(timeSeconds, 3.8, phase);
 }
 
 void BattleAtmosphere::appendSceneLights(const BiomeKitScenePlan& plan, BattleShadowLayout layout,
@@ -1920,17 +1927,14 @@ void BattleAtmosphere::appendSceneLights(const BiomeKitScenePlan& plan, BattleSh
         const bool cave = BattleSceneRenderMath::isBiomeKitCaveRock(support);
         const float r = rail ? 1.85f : cave ? 4.6f : 3.45f;
         const auto anchor = beaconAnchor(support, spill, layout);
-        const float reach = rail ? .68f : anchor.z > 0 ? .5f : 0.f;
+        const float reach = rail ? .68f : !cave && anchor.z > 0 ? .5f : 0.f;
         const float x = cell.x + (anchor.y + anchor.x) / (2 * kTileWF) + reach * spill.x;
         const float y = cell.y + (anchor.y - anchor.x) / (2 * kTileWF) + reach * spill.y;
-        const double phase = cell.x * 7.0 + cell.y * 11.0;
         const bool starlight = profile.caveStyle == CaveStyle::Observatory;
-        const float flicker = starlight ? .82f + .18f * sinWrapped(timeSeconds, .64 + .04 * (cell.x % 5), phase)
-            : .9f + .1f * sinWrapped(timeSeconds, 3.8, phase);
+        const float flicker = lampFlicker(profile.caveStyle, cell, timeSeconds);
         const auto alpha = static_cast<std::uint8_t>((profile.lampAlpha + (rail ? 16 : cave ? 8 : 6)) * flicker);
         SDL_Color color{255, 147, 52, 255};
         if (starlight) color = {41, 201, 255, 255};
-        else if (profile.caveStyle == CaveStyle::Volcanic) color = {255, 75, 18, 255};
         appendLightPool(pools, x, y, r, elevation, toFColor(color, alpha), rail ? Point{} : spill);
     }
 }
@@ -1956,19 +1960,7 @@ void BattleAtmosphere::buildCaveDetails(const BiomeKitScenePlan& plan, BattleSha
             q.wy90[i] -= 2 * lift;
         }
     };
-    if (profile.caveStyle == CaveStyle::Volcanic)
-    {
-        // Branch out of the cliff foot, staying within the two tiles checked by placeWallBeacons.
-        for (const auto& [cell, spill] : plan.mountedLights)
-        {
-            const double phase = 7.0 * cell.x + 11.0 * cell.y;
-            const float heat = .81f + .12f * sinWrapped(timeSeconds, 1.7, phase)
-                + .07f * sinWrapped(timeSeconds, 4.9, phase * .3);
-            stamp(seam(cell.x + 1, cell.y), cell.x + 1.5f * spill.x, cell.y + 1.5f * spill.y,
-                spill.x ? 1.f : .64f, spill.y ? 1.f : .64f, heat, spill.x != 0);
-        }
-    }
-    else if (profile.caveStyle == CaveStyle::Spring)
+    if (profile.caveStyle == CaveStyle::Spring)
     {
         for (const auto& cell : plan.caveChambers)
         {
@@ -1996,7 +1988,7 @@ void BattleAtmosphere::buildCaveDetails(const BiomeKitScenePlan& plan, BattleSha
                 const auto half = viewRight * 2.f;
                 details.push_back({.wx = {wx - half.x, wx + half.x, wx + half.x, wx - half.x},
                     .wy90 = {wy - half.y, wy + half.y, wy + half.y, wy - half.y}, .u = {u - .12f, u + .12f, u + .12f, u - .12f},
-                    .v = {v - .25f, v - .25f, v + .09f, v + .09f},
+                    .v = {v - .5f * size / height, v - .5f * size / height, v + .18f * size / height, v + .18f * size / height},
                     .color = {1, 1, 1, std::min(1.f, fall * 6)}, .topZ = z + 6 + 12 * fall, .bottomZ = z});
             }
         }
@@ -2410,8 +2402,11 @@ std::vector<std::uint8_t> BattleAtmosphere::generateSoftShadowRgba()
     return rgba;
 }
 
-std::vector<std::uint8_t> BattleAtmosphere::generateRoomLightRgba(const BiomeKitScenePlan& plan, Color fill, bool cavern)
+std::vector<std::uint8_t> BattleAtmosphere::generateRoomLightRgba(
+    const BiomeKitScenePlan& plan, const BattleAtmosphereProfile& profile)
 {
+    const auto fill = *profile.indoorFill;
+    const bool cavern = profile.preset == BattleAtmospherePreset::TreasureCavern;
     // Estimate how much of the room each tile sees. Diffusing through open
     // neighbors gives recesses and narrow passages less bounce than a chamber,
     // without a camera vignette, a new point source, or per-frame ray casts.
@@ -2452,11 +2447,15 @@ std::vector<std::uint8_t> BattleAtmosphere::generateRoomLightRgba(const BiomeKit
                 open *= std::min(1.f, edge / 10.f);
             }
             const float gain = cavern ? std::lerp(.52f, 1.29f, open) : std::lerp(.79f, 1.10f, open);
-            auto channel = [&](float value) { return static_cast<std::uint8_t>(std::min(255.f, value * gain)); };
+            // Diffuse warmth from the basalt fades as the floor opens into the room.
+            const float bounce = profile.caveStyle == CaveStyle::Volcanic ? 1.f - open : 0.f;
+            auto channel = [&](float value, float warmth) {
+                return static_cast<std::uint8_t>(std::min(255.f, value * gain + warmth * bounce));
+            };
             const int i = 4 * (x + y * size);
-            rgba[i] = channel(fill.r);
-            rgba[i + 1] = channel(fill.g);
-            rgba[i + 2] = channel(fill.b);
+            rgba[i] = channel(fill.r, 44);
+            rgba[i + 1] = channel(fill.g, 8);
+            rgba[i + 2] = channel(fill.b, 0);
         }
     return rgba;
 }

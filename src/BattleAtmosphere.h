@@ -536,7 +536,8 @@ public:
         float sunlightFactor);
     static float silhouetteOpacity(BiomeKitSpriteRef ref, const BattleAtmosphereProfile& profile);
     static Color applySpriteLight(Color base, SDL_FColor cloud, float shade, SDL_Color shadowTint);
-    static Color caveRockLight(Color base, CaveStyle style, float rimLight);
+    static Color caveRockLight(Color base, CaveStyle style);
+    static Color caveCapLight(Color rock);
     static Color springReflection(Color base, Pointf world, std::span<const Point> pools, double timeSeconds);
     static BattleAmbientLayer ambientLayer(const BattleAtmosphereProfile& profile, double timeSeconds, float cover);
 
@@ -613,6 +614,7 @@ public:
 
     static StageLight fixtureLight(BiomeKitSpriteRef ref);
     static Pointf beaconAnchor(const BiomeKitCellLayers& support, Point spill, BattleShadowLayout layout);
+    static float lampFlicker(CaveStyle style, Point cell, double timeSeconds);
     static void appendSceneLights(const BiomeKitScenePlan& plan, BattleShadowLayout layout,
         const BattleAtmosphereProfile& profile, double timeSeconds,
         std::vector<BattleGroundQuad>& pools, std::vector<BattleGroundQuad>& shafts);
@@ -806,7 +808,7 @@ public:
     // One-time procedural RGBA8888 texture generators (zero external asset weight).
     static std::vector<std::uint8_t> generateSoftShadowRgba();
     static std::vector<std::uint8_t> generateCloudShadowRgba(const BattleAtmosphereProfile& profile);
-    static std::vector<std::uint8_t> generateRoomLightRgba(const BiomeKitScenePlan& plan, Color fill, bool cavern);
+    static std::vector<std::uint8_t> generateRoomLightRgba(const BiomeKitScenePlan& plan, const BattleAtmosphereProfile& profile);
     static std::vector<std::uint8_t> generateSunShaftRgba();
     static std::vector<std::uint8_t> generateWeatherAtlasRgba();
 };

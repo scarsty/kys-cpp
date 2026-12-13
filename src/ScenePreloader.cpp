@@ -82,6 +82,11 @@ bool groupPassesSchemaValidation(const std::string& groupName, const TextureGrou
     {
         return hasSprite(KysChess::SectKitSprite::kWarBanner) && hasSprite(KysChess::SectKitSprite::kWarBannerFlip);
     }
+    if (groupName == KysChess::biomeKitTextureGroup(KysChess::BiomeKitPack::MountainCave))
+    {
+        // Earlier v5 cave archives end at the cap and lack the Sanctum wall strip.
+        return hasSprite(KysChess::CaveKitSprite::kSanctumBasalt);
+    }
     if (groupName == KysChess::biomeKitTextureGroup(KysChess::BiomeKitPack::ChessHubs))
     {
         // Older v5 archives lack the garden/observatory tiles and the shared mounted lantern.

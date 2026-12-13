@@ -87,8 +87,7 @@ void placeCaveDetails(BiomeKitScenePlan& plan, CaveStyle style)
     };
     if (style == CaveStyle::Observatory)
     {
-        // Preserve the complete chart. A narrow cave still gets the crescent pillars.
-        plan.mountedLightSprite = {BiomeKitPack::ChessHubs, ChessHubKitSprite::kStarPillar};
+        // Preserve the complete chart. A narrow cave still gets the crescent sconces.
         for (int side = 12; side >= 8; --side)
             for (int y = 0; y <= kGrid - side; ++y)
                 for (int x = 0; x <= kGrid - side; ++x)
@@ -168,18 +167,14 @@ void placeWallBeacons(BiomeKitScenePlan& plan, const std::array<StructureKind, k
     if (!cave) return;
     for (const auto& [cell, spill] : plan.mountedLights)
     {
-        if (cave == CaveStyle::Volcanic)
-            plan.at(cell.x, cell.y).volcanicEdge = spill.x ? 1 : 2;
-        // Reflected light connects the rim to the pool on the floor.
-        // Stop at corners rather than tinting the back of an adjoining passage.
-        for (int sign : {-1, 1})
-            for (int i = 0; i < 3; ++i)
-            {
-                const int x = cell.x + sign * i * spill.y, y = cell.y + sign * i * spill.x;
-                if (x < 0 || y < 0 || x >= kGrid || y >= kGrid || structKind[idx(x, y)] != StructureKind::CaveRock
-                    || plan.at(x + spill.x, y + spill.y).occupied) break;
-                plan.at(x, y).rimLight = i == 0 ? 1.f : i == 1 ? .60f : .21f;
-            }
+        // Each mount is centered in a run of at least three exposed faces.
+        // Face 1 runs along +y, face 2 along -x. The ceiling stays unlit.
+        for (int i = -1; i <= 1; ++i)
+        {
+            auto& wall = plan.at(cell.x - i * spill.y, cell.y + i * spill.x);
+            wall.caveLightEdge = spill.x ? 1 : 2;
+            wall.caveLightOffset = static_cast<std::int8_t>(i);
+        }
     }
 }
 
@@ -1119,7 +1114,9 @@ std::optional<BiomeKitScenePlan> resolveBattlefieldBiomeKit(
                     plan.cells[cell].ground = {BiomeKitPack::MountainCave,
                         CaveKitSprite::kGroundCaveFloorBase + (x % 4) + (y % 4) * 4};
                 plan.cells[cell].foregroundPrimary = { BiomeKitPack::MountainCave, spriteId };
-                plan.cells[cell].paperWallSide = { BiomeKitPack::MountainCave, CaveKitSprite::kPaperCaveCliffSide };
+                plan.cells[cell].paperWallSide = { BiomeKitPack::MountainCave,
+                    caveStyleForTheme(theme) == CaveStyle::Volcanic
+                        ? CaveKitSprite::kSanctumBasalt : CaveKitSprite::kPaperCaveCliffSide };
                 plan.cells[cell].paperWallCap = { BiomeKitPack::MountainCave, CaveKitSprite::kPaperCaveCap };
                 plan.cells[cell].paperWallHeight = 84.0f;
                 break;
@@ -1237,11 +1234,15 @@ std::optional<BiomeKitScenePlan> resolveBattlefieldBiomeKit(
     if (mountainCave)
     {
         const auto style = caveStyleForTheme(theme);
+        if (style == CaveStyle::Observatory)
+            plan.mountedLightSprite = {BiomeKitPack::ChessHubs, ChessHubKitSprite::kStarPillar};
+        else if (style != CaveStyle::Spring)
+            plan.mountedLightSprite = {};
         if (style == CaveStyle::Skylight || style == CaveStyle::Spring || style == CaveStyle::Observatory)
             placeCaveDetails(plan, style);
-        if (style != CaveStyle::Skylight)
+        if (style != CaveStyle::Skylight && style != CaveStyle::Volcanic)
             placeWallBeacons(plan, structKind, groundKind, style);
-        if (style == CaveStyle::Observatory || !plan.mountedLights.empty())
+        if (style == CaveStyle::Observatory || (plan.mountedLightSprite.valid() && !plan.mountedLights.empty()))
             plan.requiredPacks.push_back(BiomeKitPack::ChessHubs);
     }
     if (authoredId == 16)

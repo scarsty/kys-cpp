@@ -348,9 +348,19 @@ class PackTests(unittest.TestCase):
     def test_cave_caps_share_floor_phase_and_hide_enclosed_cliff_faces(self) -> None:
         atlas = self.root / "rock.png"
         Image.new("RGB", (640, 256), (80, 90, 110)).save(atlas)
-        sources = {"cave_cliff_atlas": atlas, "ground_cave_floor": self.ground}
+        basalt = self.root / "basalt.png"
+        strip = Image.new("RGB", (640, 256), (40, 40, 40))
+        ImageDraw.Draw(strip).rectangle((300, 210, 340, 255), fill=(70, 40, 24))
+        strip.save(basalt)
+        sources = {"cave_cliff_atlas": atlas, "ground_cave_floor": self.ground, "sanctum_basalt": basalt}
         sprites = mountain_cave.build(PackSpec("kit-mountain-cave", sources, self.output, 2, 80))
-        self.assertEqual(set(sprites), set(range(50)))
+        self.assertEqual(set(sprites), set(range(51)))
+        face = sprites[50][0]
+        self.assertEqual(face.size, (512, 208))
+        # The horizontal blend borrows the center column at both ends, never the hot foot at the rim.
+        for x in (0, 256, 511):
+            self.assertEqual(face.getpixel((x, 0)), (40, 40, 40, 255))
+            self.assertGreater(face.getpixel((x, 207))[0], 70)
         for i in range(16):
             self.assertEqual(sprites[i][1], (72, 36))
             self.assertEqual(sprites[i + 16][1], (72, 36 + 176))

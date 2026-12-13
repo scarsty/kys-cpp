@@ -56,26 +56,24 @@ def sample_bilinear_clamp(img: np.ndarray, u: np.ndarray, v: np.ndarray, wrap_u:
     return _bilinear(img, u, v, wrap_u, False)
 
 
-def make_seamless_wrap(tex: np.ndarray, blend_frac: float = 0.14) -> np.ndarray:
-    """Force C1-continuous wrap-around tiling across both axes with zero edge step."""
+def make_seamless_wrap(tex: np.ndarray, blend_frac: float = 0.14, *, vertical: bool = True) -> np.ndarray:
+    """Blend a horizontal repeat and optionally repeat vertically for ground tiles."""
     h, w = tex.shape[:2]
     # Remove any broad left-to-right or top-to-bottom linear lighting ramp so opposite edges
     # share the same average brightness and hue before crossfading.
     arr = tex.astype(np.float32, copy=True)
     col_mean = arr.mean(axis=0)  # (w, 3)
-    row_mean = arr.mean(axis=1)  # (h, 3)
     x_norm = np.linspace(-0.5, 0.5, w, dtype=np.float32)[:, None]
-    y_norm = np.linspace(-0.5, 0.5, h, dtype=np.float32)[:, None]
     x_slope = col_mean[-max(4, w // 16) :].mean(axis=0) - col_mean[: max(4, w // 16)].mean(axis=0)
-    y_slope = row_mean[-max(4, h // 16) :].mean(axis=0) - row_mean[: max(4, h // 16)].mean(axis=0)
-    arr = np.clip(
-        arr - x_norm[None, :, :] * x_slope[None, None, :] - y_norm[:, None, :] * y_slope[None, None, :],
-        0.0,
-        255.0,
-    )
+    corrected = arr - x_norm[None, :, :] * x_slope[None, None, :]
+    if vertical:
+        row_mean = arr.mean(axis=1)
+        y_norm = np.linspace(-0.5, 0.5, h, dtype=np.float32)[:, None]
+        y_slope = row_mean[-max(4, h // 16) :].mean(axis=0) - row_mean[: max(4, h // 16)].mean(axis=0)
+        corrected -= y_norm[:, None, :] * y_slope[None, None, :]
+    arr = np.clip(corrected, 0.0, 255.0)
 
     bw = max(6, int(w * blend_frac))
-    bh = max(6, int(h * blend_frac))
     # Horizontal seamless pass: roll seam to x = w // 2 and blend smoothly to 1.0 at the seam.
     shifted_x = np.roll(arr, w // 2, axis=1)
     out = shifted_x.copy()
@@ -84,8 +82,11 @@ def make_seamless_wrap(tex: np.ndarray, blend_frac: float = 0.14) -> np.ndarray:
     wx = 0.5 * (1.0 - np.cos(np.pi * (1.0 - np.abs(2.0 * tx - 1.0))))
     out[:, xs] = out[:, xs] * (1.0 - wx[None, :, None]) + arr[:, xs] * wx[None, :, None]
     out = np.roll(out, -(w // 2), axis=1)
+    if not vertical:
+        return out
 
     # Vertical seamless pass: roll seam to y = h // 2 and blend smoothly to 1.0 at the seam.
+    bh = max(6, int(h * blend_frac))
     shifted_y = np.roll(out, h // 2, axis=0)
     out_y = shifted_y.copy()
     ys = np.arange(h // 2 - bh, h // 2 + bh)

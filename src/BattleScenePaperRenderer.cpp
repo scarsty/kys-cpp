@@ -1064,20 +1064,18 @@ void BattleScenePaperRenderer::updatePaperBuildings(const Context& ctx, Point ca
         return tryLoadReadyTexture(
             textures, KysChess::biomeKitTextureGroup(ref.pack), ref.spriteId, anyWallLoading);
     };
-    auto addWallEdge = [&](const Pointf& a, const Pointf& b, TextureWarpper* tex, float neighborHeight,
-        float wallHeight, BattleSceneRenderMath::CaveCurve curve)
+    auto* beacon = kitPlan.mountedLights.empty() ? nullptr : loadKitSprite(kitPlan.mountedLightSprite);
+    auto addWallEdge = [&](const Pointf& a, const Pointf& b, Texture* texture, float neighborHeight,
+        float wallHeight, BattleSceneRenderMath::CaveCurve curve, Rect src)
     {
-        if (!tex) return;
         const auto slice = BattleSceneRenderMath::computePaperWallEdgeSlice(neighborHeight, wallHeight, 1.0f);
-        const auto origin = tex->sourceOrigin();
-        const float sampleH = static_cast<float>(tex->h) * slice.uvBottomY;
+        const float x = float(src.x), y = float(src.y);
+        const float sampleH = src.h * slice.uvBottomY;
         PaperSprite sprite;
-        sprite.texture = tex->getTexture();
+        sprite.texture = texture;
         sprite.source = {
-            FPoint{ origin.x, origin.y },
-            FPoint{ origin.x + static_cast<float>(tex->w), origin.y },
-            FPoint{ origin.x + static_cast<float>(tex->w), origin.y + sampleH },
-            FPoint{ origin.x, origin.y + sampleH },
+            FPoint{x, y}, FPoint{x + src.w, y},
+            FPoint{x + src.w, y + sampleH}, FPoint{x, y + sampleH},
         };
         sprite.world = {
             Pointf{ a.x, a.y, slice.topZ },
@@ -1174,17 +1172,22 @@ void BattleScenePaperRenderer::updatePaperBuildings(const Context& ctx, Point ca
                     p11 = ctx.battleMap.pos45To90(ix + 1, iy + 1);
                 }
                 auto* sideTex = loadKitSprite(kitCell.paperWallSide);
+                const bool basalt = BattleSceneRenderMath::usesSanctumBasalt(kitCell);
                 auto* capTex = loadKitSprite(kitCell.paperWallCap.valid() ? kitCell.paperWallCap : kitCell.paperWallSide);
                 const auto curve = BattleSceneRenderMath::isBiomeKitCaveRock(kitCell)
                     ? BattleSceneRenderMath::CaveCurve::cap(kitPlan, ix, iy) : BattleSceneRenderMath::CaveCurve{};
-                if (const float nh = wallHeightAt(ix, iy - 1); nh < wallHeight)
-                    addWallEdge(p00, p10, sideTex, nh, wallHeight, curve.edge(0));
-                if (const float nh = wallHeightAt(ix + 1, iy); nh < wallHeight)
-                    addWallEdge(p10, p11, sideTex, nh, wallHeight, curve.edge(1));
-                if (const float nh = wallHeightAt(ix, iy + 1); nh < wallHeight)
-                    addWallEdge(p11, p01, sideTex, nh, wallHeight, curve.edge(2));
-                if (const float nh = wallHeightAt(ix - 1, iy); nh < wallHeight)
-                    addWallEdge(p01, p00, sideTex, nh, wallHeight, curve.edge(3));
+                auto side = [&](int edge, Pointf a, Pointf b, float neighborHeight) {
+                    if (!sideTex || neighborHeight >= wallHeight) return;
+                    auto src = sideTex->sourceRect();
+                    if (basalt) src = BattleSceneRenderMath::basaltFace(src, {ix, iy}, edge);
+                    addWallEdge(a, b, sideTex->getTexture(), neighborHeight, wallHeight, curve.edge(edge), src);
+                };
+                side(0, p00, p10, wallHeightAt(ix, iy - 1));
+                const auto east = paper_static_sprites_.size();
+                side(1, p10, p11, wallHeightAt(ix + 1, iy));
+                const auto south = paper_static_sprites_.size();
+                side(2, p11, p01, wallHeightAt(ix, iy + 1));
+                side(3, p01, p00, wallHeightAt(ix - 1, iy));
                 const auto endSides = paper_static_sprites_.size();
                 addWallTopCap(p00, p10, p11, p01, capTex, wallHeight);
                 if (BattleSceneRenderMath::isBiomeKitCaveRock(kitCell))
@@ -1193,20 +1196,43 @@ void BattleScenePaperRenderer::updatePaperBuildings(const Context& ctx, Point ca
                         auto& face = paper_static_sprites_[i];
                         face.caveRock = true;
                         if (i == endSides) face.curve = curve;
-                        face.color = ctx.atmosphere.caveRockLight(face.color, i < endSides ? kitCell.rimLight : 0.f);
+                        if (!basalt || !face.curve.side) face.color = ctx.atmosphere.caveRockLight(face.color);
+                        if (!face.curve.side) face.color = KysChess::BattleAtmosphere::caveCapLight(face.color);
                         // Order cave faces and standing billboards by their ground footprints.
                         face.sortAnchor.z = 0;
                     }
-                if (const int edge = kitCell.volcanicEdge)
-                    if (auto* seam = ctx.atmosphere.volcanicSeam(ix, iy))
+                if (sideTex && kitCell.caveLightEdge)
+                {
+                    const auto light = ctx.atmosphere.caveWallLight(ix, iy, kitCell, beacon);
+                    if (light.texture)
                     {
-                        const std::array corners{p00, p10, p11, p01};
-                        addWallEdge(corners[edge], corners[edge + 1], seam, 0, wallHeight, curve.edge(edge));
-                        auto& overlay = paper_static_sprites_.back();
-                        overlay.volcanicSeam = overlay.caveRock = true;
-                        overlay.sortAnchor.z = 0;
+                        // Keep the wall's exact vertices, depth and sightline fade for all its layers.
+                        const auto support = light.edge == 1 ? east : south;
+                        auto overlay = paper_static_sprites_[support];
+                        overlay.wallLight = PaperSprite::WallLight{support, light.mount};
                         overlay.color = {255, 255, 255, 255};
+                        auto layer = [&](Texture* texture, Rect src) {
+                            overlay.texture = texture;
+                            const float x = float(src.x), y = float(src.y);
+                            overlay.source = {FPoint{x, y}, FPoint{x + src.w, y}, FPoint{x + src.w, y + src.h}, FPoint{x, y + src.h}};
+                            paper_static_sprites_.push_back(overlay);
+                        };
+                        layer(light.texture, light.source);
+                        if (light.ornament)
+                        {
+                            // The center of a three-face run is straight even beside rounded corners.
+                            assert(!overlay.curve.curved);
+                            overlay.wallLight->ornament = true;
+                            const auto axis = overlay.world[1] - overlay.world[0];
+                            const float half = light.ornamentSize * .5f;
+                            const auto tangent = axis * (half / float(axis.norm()));
+                            const auto mid = overlay.sortAnchor + Pointf{0, 0, wallHeight * KysChess::CaveArt::mountHeight};
+                            const Pointf up{0, 0, half};
+                            overlay.world = {mid - tangent + up, mid + tangent + up, mid + tangent - up, mid - tangent - up};
+                            layer(light.ornament, light.crop);
+                        }
                     }
+                }
                 if (auto* overlayTex = loadKitSprite(kitCell.paperWallEastOverlay))
                 {
                     const Pointf edgeDir = p11 - p10;
@@ -1266,37 +1292,28 @@ void BattleScenePaperRenderer::updatePaperBuildings(const Context& ctx, Point ca
             }
         }
     }
-    if (!kitPlan.mountedLights.empty())
+    if (beacon)
     {
-        if (auto* beacon = loadKitSprite(kitPlan.mountedLightSprite))
-            for (const auto& light : kitPlan.mountedLights)
-            {
-                if (!BattleSceneRenderMath::inBuildingRegion(light.cell, cameraCell, ctx.viewWidthRegion + buildingMargin,
-                    -ctx.viewSumRegion - buildingMargin, ctx.viewSumRegion + 15 + buildingMargin)) continue;
-                const auto& support = kitPlan.at(light.cell.x, light.cell.y);
-                const auto p = ctx.battleMap.pos45To90(light.cell.x, light.cell.y) + KysChess::BattleAtmosphere::beaconAnchor(
-                    support, light.spill, KysChess::BattleShadowLayout::Paper25D);
-                PaperSprite lamp;
-                lamp.tex = beacon;
-                lamp.spriteScale = KysChess::kBiomeKitSpriteScale;
-                lamp.anchor = p - Pointf{0, 0, KysChess::kClassicTileCenterOffsetPx};
-                lamp.sortAnchor = p;
-                lamp.usePerspectiveMesh = true;
-                lamp.selfLit = true;
-                // Sort just ahead of the supporting cap/rail and share its sightline fade on rotation.
-                if (BattleSceneRenderMath::isBiomeKitCaveRock(support))
-                {
-                    lamp.caveRock = true;
-                    lamp.sortAnchor.z = 0;
-                    lamp.world = BattleSceneRenderMath::paperCaveCellCorners(light.cell.x, light.cell.y, COORD_COUNT, TILE_W);
-                    lamp.curve = BattleSceneRenderMath::CaveCurve::cap(kitPlan, light.cell.x, light.cell.y);
-                    for (auto& corner : lamp.world) corner.z = p.z;
-                }
-                else if (support.paperRail.valid()) lamp.sortAnchor.z *= .5f;
-                else if (p.z == 0) lamp.sortAnchor.z = support.paperWallHeight * .5f;
-                lamp.sortAnchor.z += .5f;
-                paper_static_sprites_.push_back(lamp);
-            }
+        for (const auto& light : kitPlan.mountedLights)
+        {
+            if (!BattleSceneRenderMath::inBuildingRegion(light.cell, cameraCell, ctx.viewWidthRegion + buildingMargin,
+                -ctx.viewSumRegion - buildingMargin, ctx.viewSumRegion + 15 + buildingMargin)) continue;
+            const auto& support = kitPlan.at(light.cell.x, light.cell.y);
+            if (support.caveLightEdge) continue;
+            const auto p = ctx.battleMap.pos45To90(light.cell.x, light.cell.y) + KysChess::BattleAtmosphere::beaconAnchor(
+                support, light.spill, KysChess::BattleShadowLayout::Paper25D);
+            PaperSprite lamp;
+            lamp.tex = beacon;
+            lamp.spriteScale = KysChess::kBiomeKitSpriteScale;
+            lamp.anchor = p - Pointf{0, 0, KysChess::kClassicTileCenterOffsetPx};
+            lamp.sortAnchor = p;
+            lamp.usePerspectiveMesh = true;
+            lamp.selfLit = true;
+            if (support.paperRail.valid()) lamp.sortAnchor.z *= .5f;
+            else if (p.z == 0) lamp.sortAnchor.z = support.paperWallHeight * .5f;
+            lamp.sortAnchor.z += .5f;
+            paper_static_sprites_.push_back(lamp);
+        }
     }
     if (anyWallLoading)
     {
@@ -1577,22 +1594,12 @@ void BattleScenePaperRenderer::draw(const Context& ctx, std::pmr::memory_resourc
     for (auto& sprite : sprites)
     {
         sprite.sortDepth = camera.getDepth(sprite.sortAnchor);
-        if (sprite.caveRock)
+        if (sprite.wallLight)
+            sprite.color.a = sprites[sprite.wallLight->support].color.a;
+        else if (sprite.caveRock)
         {
-            using namespace BattleSceneRenderMath;
-            std::array<Pointf, 4> fixture;
-            if (!sprite.hasQuad)
-            {
-                const auto& tex = *sprite.tex;
-                const auto placement = mountedPlacement(ctx.atmosphere.caveStyle(), tex.dx, tex.dy, paperRight);
-                sprite.anchor += placement.offset;
-                sprite.spriteScale = placement.scale;
-                fixture = caveFixtureQuad(sprite.anchor, paperRight, tex.dx, tex.dy,
-                    tex.w * placement.scale, tex.h * placement.scale);
-            }
             auto distance = [&](Pointf target) {
-                const float wall = caveSightlineDistance(sprite.world, sprite.curve, cameraPosition, target);
-                return sprite.hasQuad ? wall : std::max(wall, caveSightlineDistance(fixture, {}, cameraPosition, target));
+                return BattleSceneRenderMath::caveSightlineDistance(sprite.world, sprite.curve, cameraPosition, target);
             };
             for (const auto& actor : roleBarAnchors)
             {
@@ -1600,7 +1607,6 @@ void BattleScenePaperRenderer::draw(const Context& ctx, std::pmr::memory_resourc
                 const float cover = smoothStep(-12, 4, std::max(distance(actor.torso), distance(actor.spriteHead)));
                 sprite.color.a = std::min(sprite.color.a, static_cast<uint8_t>(255 - 168 * cover));
             }
-            if (!sprite.hasQuad) sprite.alpha = sprite.color.a;
         }
     }
     paper_sprite_order_.resize(sprites.size());
@@ -1632,8 +1638,9 @@ void BattleScenePaperRenderer::draw(const Context& ctx, std::pmr::memory_resourc
         {
             const int divisions = sprite.usePerspectiveMesh ? 2 : 1;
             auto drawPlane = [&] {
+                const bool receivesLight = sprite.usePerspectiveMesh && sprite.receivesLocalLight();
                 renderPaperProjectedPlane(ctx.lightingRenderer, camera, sprite.texture, sprite.world, sprite.source,
-                    divisions, divisions, sprite.color, sprite.usePerspectiveMesh ? &fog : nullptr, false,
+                    divisions, divisions, sprite.color, receivesLight ? &fog : nullptr, false,
                     sprite.curve.curved ? &sprite.curve : nullptr);
             };
             if (!cacheWalls || index >= wall_planes_.size())
@@ -1804,11 +1811,22 @@ void BattleScenePaperRenderer::draw(const Context& ctx, std::pmr::memory_resourc
     for (const auto index : paper_sprite_order_)
     {
         auto& sprite = sprites[index];
-        if (sprite.volcanicSeam && !BattleSceneRenderMath::wallFacesCamera(sprite.world, cameraPosition)) continue;
-        if (ctx.atmosphere.caveStyle() == KysChess::CaveStyle::Spring && sprite.caveRock && sprite.hasQuad)
+        if (sprite.wallLight)
+        {
+            if (!BattleSceneRenderMath::wallFacesCamera(sprite.world, cameraPosition)) continue;
+            if (!sprite.wallLight->ornament)
+            {
+                // Flicker changes brightness. Only the supporting wall controls opacity.
+                const auto value = std::uint8_t(255 * KysChess::BattleAtmosphere::lampFlicker(
+                    ctx.atmosphere.caveStyle(), sprite.wallLight->mount, atmosphereTimeSec));
+                sprite.color = {value, value, value, sprite.color.a};
+            }
+        }
+        else if (ctx.atmosphere.caveStyle() == KysChess::CaveStyle::Spring && sprite.caveRock && sprite.curve.side)
             sprite.color = KysChess::BattleAtmosphere::springReflection(sprite.color, sprite.sortAnchor,
                 ctx.battleMap.biomeKitPlan().caveChambers, atmosphereTimeSec);
-        if (fogActive && !sprite.isRoleSprite && sprite.unitId < 0 && !sprite.faceCamera)
+        if (fogActive && !sprite.isRoleSprite && sprite.unitId < 0 && !sprite.faceCamera
+            && sprite.receivesLocalLight())
             sprite.color = fog.spriteLight(sprite.sortAnchor, sprite.color);
         if (!sprite.faceCamera && !sprite.white && !sprite.selfLit && !sprite.caveRock)
             sprite.color = ctx.atmosphere.spriteLight(sprite.hasQuad ? sprite.sortAnchor : sprite.anchor,

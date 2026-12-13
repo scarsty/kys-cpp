@@ -257,6 +257,7 @@ inline constexpr int kCaveCapBase = 16;           // 16..31 (4x4 periodic elevat
 inline constexpr int kCaveCliffBase = 32;         // 32..47 (NESW bitmask 0..15 cliff walls)
 inline constexpr int kPaperCaveCliffSide = 48;    // Paper 2.5D basalt cliff side elevation
 inline constexpr int kPaperCaveCap = 49;          // Paper 2.5D obsidian rock top cap
+inline constexpr int kSanctumBasalt = 50;        // Four adjacent faces shared by Classic and Paper
 }    // namespace CaveKitSprite
 
 namespace RiversideKitSprite
@@ -295,7 +296,7 @@ inline constexpr int kRiverbankBlendCols = 8;
 inline constexpr int kPeachPaving = 40;     // 4x4 periodic garden stone
 inline constexpr int kStarPaving = 56;      // 4x4 periodic midnight slate
 inline constexpr int kStarChart = 72;       // One 8x8 inlay registered to the slate
-inline constexpr int kBeacon = 136;         // Small lantern seated on a rail or cliff rim
+inline constexpr int kBeacon = 136;         // Small lantern, also cropped for cave brackets
 }    // namespace ChessHubKitSprite
 
 struct BiomeKitSpriteRef
@@ -337,8 +338,8 @@ struct BiomeKitCellLayers
     BiomeKitSpriteRef paperWallCapProp;
     BiomeKitSpriteRef paperWallEastOverlay;
     float paperWallHeight = 0.0f;
-    float rimLight{};
-    std::uint8_t volcanicEdge{}; // 1 (+x) or 2 (+y), matching the mounted light's spill. Zero leaves the wall bare.
+    std::uint8_t caveLightEdge{}; // 1 (+x) or 2 (+y), matching the mounted light's spill.
+    std::int8_t caveLightOffset{}; // Along the oriented face, -1 and +1 carry just the outer glow.
     BiomeKitSpriteRef decoration;
     bool occupied = false;
 };

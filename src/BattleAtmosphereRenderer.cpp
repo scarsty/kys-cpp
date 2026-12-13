@@ -40,29 +40,37 @@ BattleAtmosphereRenderer::TexturePtr BattleAtmosphereRenderer::createRgbaTexture
     return TexturePtr{ raw, SDL_DestroyTexture };
 }
 
-TextureWarpper* BattleAtmosphereRenderer::volcanicSeam(int x, int y)
+BattleAtmosphereRenderer::CaveWallLight BattleAtmosphereRenderer::caveWallLight(
+    int x, int y, const KysChess::BiomeKitCellLayers& wall, TextureWarpper* ornament)
 {
     using namespace KysChess::CaveArt;
-    assert(caveStyle() == KysChess::CaveStyle::Volcanic);
+    using KysChess::CaveStyle;
     ensureResources(Engine::getInstance());
-    if (!cave_atlas_) return nullptr;
-    const auto tile = seam(x, y);
-    auto& sprite = volcanic_seams_[tile - Fissure];
-    if (!sprite.loaded)
+    CaveWallLight light;
+    light.texture = cave_atlas_.get();
+    light.edge = wall.caveLightEdge;
+    const int offset = wall.caveLightOffset;
+    light.mount = {x + (light.edge == 2 ? offset : 0), y - (light.edge == 1 ? offset : 0)};
+    const auto tile = caveStyle() == CaveStyle::Observatory ? Crescent :
+        caveStyle() == CaveStyle::Spring ? Lantern : Torch;
+    light.source = {left(tile) + (1 + offset) * (size / 3), top(tile), size / 3, size};
+    if (offset == 0 && ornament)
     {
-        // Both renderers share the same non-owning view of the fissure tile.
-        sprite.tex[0] = cave_atlas_.get();
-        sprite.tex_rect[0] = {left(tile), top(tile), size, size};
-        sprite.w = sprite.h = size;
-        sprite.hasImage = sprite.loaded = true;
+        // Reuse just the crescent crown or lantern housing, leaving the pedestal behind.
+        const auto rect = ornament->sourceRect();
+        light.ornament = ornament->getTexture();
+        light.crop = tile == Crescent ? Rect{rect.x + 85, rect.y + 73, 72, 72}
+                                      : Rect{rect.x + 68, rect.y + 68, 64, 64};
+        light.inset = tile == Crescent;
+        light.ornamentSize = light.inset ? 26.f : 24.f;
     }
-    return &sprite;
+    return light;
 }
 
 void BattleAtmosphereRenderer::ensureResources(Engine* engine)
 {
-    using KysChess::CaveStyle;
-    if (!cave_atlas_ && (caveStyle() == CaveStyle::Spring || caveStyle() == CaveStyle::Volcanic))
+    if (!cave_atlas_ && preset() == KysChess::BattleAtmospherePreset::TreasureCavern
+        && caveStyle() != KysChess::CaveStyle::Skylight && caveStyle() != KysChess::CaveStyle::Volcanic)
     {
         using namespace KysChess::CaveArt;
         cave_atlas_ = createRgbaTexture(engine, width, height, generateAtlas(), BLENDMODE_BLEND);
@@ -275,8 +283,7 @@ void BattleAtmosphereRenderer::drawGroundLightingShared(
         // Rebuild on map changes, never on camera movement or animation.
         using namespace KysChess;
         ambient_rgba_ = profile_.indoorFill
-            ? BattleAtmosphere::generateRoomLightRgba(plan, *profile_.indoorFill,
-                profile_.preset == BattleAtmospherePreset::TreasureCavern)
+            ? BattleAtmosphere::generateRoomLightRgba(plan, profile_)
             : BattleAtmosphere::generateCloudShadowRgba(profile_);
         ambient_tex_ = createRgbaTexture(engine, BattleAtmosphere::kAmbientTextureSize,
             BattleAtmosphere::kAmbientTextureSize, ambient_rgba_, BLENDMODE_MOD);
@@ -359,7 +366,7 @@ void BattleAtmosphereRenderer::drawGroundLightingShared(
         }
     }
 
-    if (cave_atlas_ && (caveStyle() == KysChess::CaveStyle::Spring || caveStyle() == KysChess::CaveStyle::Volcanic))
+    if (cave_atlas_ && caveStyle() == KysChess::CaveStyle::Spring)
     {
         KysChess::BattleAtmosphere::buildCaveDetails(plan, shadow_key_->layout, profile_, timeSeconds, viewRight, ground_quads_);
         if (!ground_quads_.empty())

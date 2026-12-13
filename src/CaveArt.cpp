@@ -27,24 +27,54 @@ float noise(float x, float y)
         std::lerp(hash(i, j + 1), hash(i + 1, j + 1), u), v);
 }
 
-Pixel fissure(float x, float y, float seed)
+// Coordinates in world pixels around the light, spanning three wall faces.
+Pixel sconce(Tile tile, float x, float y, float grain)
 {
-    // A broken seam with narrower offshoots and two falloff scales for the hot lip and reflected heat.
-    const float spine = (.22f * noise(10 + seed, y * 4) + .08f * noise(12 + seed, y * 11) + .03f * noise(11 + seed, y * 37))
-        * saturate(5 * (1 - std::abs(y)));
-    float d = std::abs(x - spine);
-    for (int i = 0; i < 5; ++i)
+    const float ax = std::abs(x);
+    const float r2 = x*x + y*y;
+    const float halo = (123 * std::exp(-r2 / 650) + 102 * std::exp(-r2 / 110))
+        * (1 + grain * .24f) * saturate((y + 29) * .12f);
+    const Pixel iron{43 + grain*15, 29 + grain*10, 24 + grain*9, 255};
+    const Pixel brass{195 + grain*46, 112 + grain*35, 48 + grain*20, 255};
+    if (tile == Crescent)
     {
-        const float root = float(i - 2) * .31f;
-        const float t = (y - root) * (i % 2 ? -2.7f : 2.7f);
-        if (t < 0 || t >= 1) continue;
-        const float branch = spine + t * ((i % 2 ? -.61f : .61f) + .12f * noise(float(i) + seed, y * 17));
-        d = std::min(d, std::abs(x - branch) * (1.3f + 2.4f * t));
+        // A recessed bronze socket behind the observatory's crescent.
+        const float d = std::sqrt(r2);
+        if (d < 14) return {11, 32, 55, 255};
+        if (d < 15.3f) return brass;
+        if (d < 17) return iron;
+        return {68, 193, 255, halo};
     }
-    const float heat = saturate(1 - std::pow(std::abs(y), 13.f)) * (.85f + .15f * noise(20, y * 7));
-    const float core = saturate(1 - d * 12 / std::max(.1f, heat));
-    return {255, 42 + 205 * core, 6 + 95 * core * core,
-        heat * (320 * core + 183 * std::exp(-15 * d) + 109 * std::exp(-5 * d))};
+    if (tile == Lantern)
+    {
+        // Wooden crossbar, iron caps and a short hanging loop.
+        if (ax < 13 && y > -23 && y < -19)
+        {
+            if (ax > 10) return iron;
+            if (y < -22) return brass;
+            return {100 + grain*35, 55 + grain*32, 23, 255};
+        }
+        if ((ax < 1.2f && y > -20 && y < -10) || (ax < 3 && y > -25 && y < -19)) return iron;
+        return {255, 152, 44, halo};
+    }
+    // Hammered bracket, wrapped handle and a copper fire cup.
+    if (ax < 5 && y > 11 && y < 26)
+    {
+        if (y > 15 && y < 18) return brass;
+        if (ax < 2.4f && y < 24) return {107 + grain*36, 60 + grain*25, 26, 255};
+        return iron;
+    }
+    if (y > 6 && y <= 12 && ax < 8 - (y - 6) * .65f)
+        return y < 7.5f || y > 11 ? brass : iron;
+    if (y > -17 && y <= 6)
+    {
+        const float h = (6 - y) / 23;
+        const float drift = h * (3 * std::sin(y * .42f) + 2 * grain);
+        const float flame = 1 - std::abs(x - drift) / (6.4f * (1 - h) + .2f) - h * .28f + grain * .35f;
+        if (flame > 0)
+            return {255, 80 + 350 * flame, 11 + 292 * flame * flame, 255 * saturate(flame * 6)};
+    }
+    return {255, 112, 24, halo};
 }
 }
 
@@ -69,9 +99,11 @@ std::vector<std::uint8_t> generateAtlas()
             const float ring = saturate(1 - 35 * std::abs(r - .88f)) + .48f * saturate(1 - 42 * std::abs(r - .69f));
             paint(Ripple, {166, 252, 255, 255 * ring * (.86f + .14f * cloud)});
             paint(Mist, {182, 236, 255, 255 * saturate(1 - r) * saturate(.63f + cloud)});
-            paint(Fissure, fissure(x, y, 0));
-            paint(Fork, fissure(-x, y, 7));
-            paint(Vent, fissure(x, -y, 15));
+            const float wallX = x * 1.5f * 36 * std::sqrt(2.f);
+            const float wallY = ((y + 1) * .5f - (1 - mountHeight)) * 84;
+            const float grain = cloud + .45f * noise(x * 80, y * 65);
+            for (auto tile : {Torch, Lantern, Crescent})
+                paint(tile, sconce(tile, wallX, wallY, grain));
         }
     return pixels;
 }

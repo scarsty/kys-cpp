@@ -58,7 +58,8 @@
       "output_zip": "work/game-dev/resource/kit-mountain-cave.zip",
       "sources": {
         "ground_cave_floor": "../asset-sources/biome-kits/mountain_cave/cave_floor.jpg",
-        "cave_cliff_atlas": "../asset-sources/biome-kits/mountain_cave/cave_cliff_atlas.jpg"
+        "cave_cliff_atlas": "../asset-sources/biome-kits/mountain_cave/cave_cliff_atlas.jpg",
+        "sanctum_basalt": "../asset-sources/biome-kits/mountain_cave/sanctum_basalt.png"
       }
     },
     "kit-riverside": {

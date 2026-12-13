@@ -133,11 +133,24 @@ TEST_CASE("Procedural MountainCave arenas stay fully connected with clear spawns
             REQUIRE(plan);
             CHECK(std::ranges::equal(plan->cells, a->occupiedGrid, {}, &BiomeKitCellLayers::occupied,
                 [](std::uint8_t occupied) { return occupied != 0; }));
+            const int side = theme == SanctumGauntlet ? CaveKitSprite::kSanctumBasalt : CaveKitSprite::kPaperCaveCliffSide;
+            CHECK(std::ranges::all_of(plan->cells, [&](const auto& cell) {
+                return !BattleSceneRenderMath::isBiomeKitCaveRock(cell)
+                    || cell.paperWallSide == BiomeKitSpriteRef{BiomeKitPack::MountainCave, side};
+            }));
+            if (theme == SanctumGauntlet) CHECK(plan->mountedLights.empty());
             for (const auto& light : plan->mountedLights)
             {
                 const auto& wall = plan->at(light.cell.x, light.cell.y);
                 CHECK(BattleSceneRenderMath::isBiomeKitCaveRock(wall));
-                CHECK(wall.volcanicEdge == (theme == SanctumGauntlet ? (light.spill.x ? 1 : 2) : 0));
+                CHECK(wall.caveLightEdge == (light.spill.x ? 1 : 2));
+                CHECK(wall.caveLightOffset == 0);
+                for (const int i : {-1, 1})
+                {
+                    const auto& neighbor = plan->at(light.cell.x - i * light.spill.y, light.cell.y + i * light.spill.x);
+                    CHECK(neighbor.caveLightEdge == wall.caveLightEdge);
+                    CHECK(neighbor.caveLightOffset == i);
+                }
                 CHECK_FALSE(plan->at(light.cell.x + light.spill.x, light.cell.y + light.spill.y).occupied);
             }
             for (auto cell : plan->caveChambers)

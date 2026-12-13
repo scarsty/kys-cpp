@@ -470,6 +470,22 @@ inline bool isBiomeKitCaveRock(const KysChess::BiomeKitCellLayers& cell)
         && cell.foregroundPrimary.spriteId < KysChess::CaveKitSprite::kCaveCliffBase + 16;
 }
 
+inline bool usesSanctumBasalt(const KysChess::BiomeKitCellLayers& cell)
+{
+    return cell.paperWallSide == KysChess::BiomeKitSpriteRef{
+        KysChess::BiomeKitPack::MountainCave, KysChess::CaveKitSprite::kSanctumBasalt};
+}
+
+inline Rect basaltFace(Rect strip, Point cell, int edge)
+{
+    // Anchor U to (y - x) at each grid vertex, including around inside corners.
+    // Edges 0 and 3 traverse their quarter of the strip in reverse.
+    const int quarter = (cell.y - cell.x - (edge < 2 ? 1 : 0)) & 3;
+    const int width = strip.w / 4;
+    const bool reverse = edge == 0 || edge == 3;
+    return {strip.x + (quarter + reverse) * width, strip.y, reverse ? -width : width, strip.h};
+}
+
 inline float paperCellWallHeight(const KysChess::BiomeKitCellLayers* kitCell)
 {
     if (!kitCell || kitCell->paperRail.valid())
@@ -490,28 +506,6 @@ inline std::array<Pointf, 4> paperCaveCellCorners(int ix, int iy, int coordCount
         Pointf{ cx, cy + tileWidth, 0.0f },             // (ix + 0.5, iy + 0.5)
         Pointf{ cx - tileWidth, cy, 0.0f },             // (ix - 0.5, iy + 0.5)
     };
-}
-
-// Scale about the foot of the pillar, retaining the original texture and atlas UVs for lighting.
-struct MountedPlacement
-{
-    float scale;
-    Pointf offset;
-};
-
-inline MountedPlacement mountedPlacement(KysChess::CaveStyle style, int dx, int dy, Pointf right)
-{
-    const float factor = style == KysChess::CaveStyle::Observatory ? .61f : 1.f;
-    const auto pivot = right * float(dx) - Pointf{0, 0, dy - KysChess::kClassicTileCenterOffsetPx};
-    return {KysChess::kBiomeKitSpriteScale * factor, pivot * (1 - factor)};
-}
-
-inline std::array<Pointf, 4> caveFixtureQuad(Pointf anchor, Pointf right, int dx, int dy, float width, float height)
-{
-    const auto topLeft = anchor - right * float(dx) + Pointf{0, 0, float(dy)};
-    const auto topRight = topLeft + right * width;
-    const Pointf down{0, 0, -height};
-    return {topLeft, topRight, topRight + down, topLeft + down};
 }
 
 inline bool wallFacesCamera(const std::array<Pointf, 4>& face, Pointf eye)

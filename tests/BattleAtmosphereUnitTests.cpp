@@ -118,7 +118,7 @@ TEST_CASE("Cave atlas tiles have visible interiors and transparent gutters", "[c
     using namespace CaveArt;
     const auto pixels = generateAtlas();
     REQUIRE(pixels.size() == width * height * 4);
-    for (const auto tile : {Water, Ripple, Mist, Fissure, Fork, Vent})
+    for (const auto tile : {Water, Ripple, Mist, Torch, Lantern, Crescent})
     {
         CAPTURE(tile);
         bool content = false, bleed = false;
@@ -133,9 +133,14 @@ TEST_CASE("Cave atlas tiles have visible interiors and transparent gutters", "[c
         CHECK(content);
         CHECK_FALSE(bleed);
     }
-    CHECK(seam(0, 0) == Fissure);
-    CHECK(seam(1, 0) == Fork);
-    CHECK(seam(0, 1) == Vent);
+    auto opacity = [&](Tile tile, int dy) {
+        const int x = left(tile) + CaveArt::size / 2;
+        const int y = top(tile) + int((1 - mountHeight) * CaveArt::size) + dy;
+        return pixels[4 * (y * width + x) + 3];
+    };
+    CHECK(opacity(Crescent, 0) == 255);
+    CHECK(opacity(Lantern, -48) == 255);
+    CHECK(opacity(Torch, 40) == 255);
 }
 
 TEST_CASE("Spring drops face the rotating camera and reflections stay near the water", "[chess][atmosphere]")
@@ -166,12 +171,22 @@ TEST_CASE("Spring drops face the rotating camera and reflections stay near the w
     CHECK(nearPool.b > base.b);
     CHECK(nearPool.a == base.a);
     CHECK(BattleAtmosphere::springReflection(base, {0, 0, 0}, plan.caveChambers, 0).g == base.g);
+}
+
+TEST_CASE("Cave ceilings stay dark without changing the fighter occlusion alpha", "[chess][atmosphere]")
+{
     for (auto style : {CaveStyle::Torch, CaveStyle::Skylight, CaveStyle::Spring, CaveStyle::Observatory, CaveStyle::Volcanic})
     {
-        const auto rim = BattleAtmosphere::caveRockLight(base, style, 1);
-        CHECK(rim.a == base.a);
-        CHECK((rim.b > rim.r) == (style == CaveStyle::Observatory));
-        CHECK((rim.g < 50) == (style == CaveStyle::Volcanic));
+        for (auto alpha : {87, 255})
+        {
+            const auto rock = BattleAtmosphere::caveRockLight({255, 255, 255, std::uint8_t(alpha)}, style);
+            CHECK((rock.r > rock.g) == (style == CaveStyle::Volcanic));
+            const auto cap = BattleAtmosphere::caveCapLight(rock);
+            CHECK(cap.a == alpha);
+            CHECK(cap.r < rock.r);
+            CHECK(cap.g < rock.g);
+            CHECK(cap.b < rock.b);
+        }
     }
 }
 
@@ -207,7 +222,7 @@ TEST_CASE("Cave themes preserve the narrow passage and place lights in open cham
             REQUIRE(plan);
             checkPassage(*plan);
             CHECK(plan->mountedLights.empty());
-            CHECK(std::ranges::none_of(plan->cells, [](const auto& c) { return c.rimLight > 0; }));
+            CHECK(std::ranges::none_of(plan->cells, [](const auto& c) { return c.caveLightEdge > 0; }));
             REQUIRE(plan->caveChambers.size() == 2);
             const auto profile = BattleAtmosphere::profileForBattlefield(cave, theme, true);
             CHECK(profile.indoorFill.has_value());
@@ -242,16 +257,38 @@ TEST_CASE("Cave themes preserve the narrow passage and place lights in open cham
             REQUIRE(plan);
             checkPassage(*plan);
             CHECK(plan->caveChambers.empty() == (theme != JiangnanRiverside));
-            CHECK_FALSE(plan->mountedLights.empty());
+            CHECK(plan->mountedLights.empty() == (theme == SanctumGauntlet));
+            if (theme == SanctumGauntlet)
+                CHECK(std::ranges::none_of(plan->cells, [](const auto& c) { return c.caveLightEdge > 0; }));
+            CHECK(std::ranges::all_of(plan->cells, [&](const auto& c) {
+                return !BattleSceneRenderMath::isBiomeKitCaveRock(c)
+                    || BattleSceneRenderMath::usesSanctumBasalt(c) == (theme == SanctumGauntlet);
+            }));
             const auto profile = BattleAtmosphere::profileForBattlefield(cave, theme, false);
             CHECK(profile.sunShaftAlpha == 0);
-            CHECK(std::ranges::contains(plan->requiredPacks, plan->mountedLightSprite.pack));
+            CHECK(plan->mountedLightSprite.valid() == (theme == StarTerrace || theme == JiangnanRiverside));
+            if (plan->mountedLightSprite.valid())
+                CHECK(std::ranges::contains(plan->requiredPacks, plan->mountedLightSprite.pack));
             for (auto layout : {BattleShadowLayout::ClassicIsometric, BattleShadowLayout::Paper25D})
             {
                 std::vector<BattleGroundQuad> pools, shafts, details;
                 BattleAtmosphere::appendSceneLights(*plan, layout, profile, 1.5, pools, shafts);
                 CHECK(shafts.empty());
                 REQUIRE(pools.size() == plan->mountedLights.size() + plan->caveChambers.size());
+                for (size_t i = 0; i < plan->mountedLights.size(); ++i)
+                {
+                    const auto [cell, spill] = plan->mountedLights[i];
+                    const auto anchor = BattleAtmosphere::beaconAnchor(plan->at(cell.x, cell.y), spill, layout);
+                    const bool paper = layout == BattleShadowLayout::Paper25D;
+                    CHECK(anchor.x == (spill.x - spill.y) * 18.f);
+                    CHECK(anchor.y == 18.f);
+                    CHECK(anchor.z == CaveArt::mountHeight * (paper ? 84.f : 88.f));
+                    const auto& q = pools[plan->caveChambers.size() + i];
+                    const int other = spill.x ? 3 : 1;
+                    CHECK((q.wx[0] + q.wx[other]) * .5f == (64 + cell.x - cell.y) * 36.f + anchor.x);
+                    CHECK((q.wy90[0] + q.wy90[other]) * .5f ==
+                        (cell.x + cell.y) * 36.f + anchor.y - (paper ? 0.f : 2 * kClassicTileCenterOffsetPx));
+                }
                 BattleAtmosphere::buildCaveDetails(*plan, layout, profile, 1.5, {1, 0, 0}, details);
                 if (theme == JiangnanRiverside)
                 {
@@ -263,9 +300,11 @@ TEST_CASE("Cave themes preserve the narrow passage and place lights in open cham
                 else if (theme == SanctumGauntlet)
                 {
                     CHECK(profile.caveStyle == CaveStyle::Volcanic);
-                    CHECK(details.size() == plan->mountedLights.size());
-                    CHECK(pools.front().color.r > 3 * pools.front().color.g);
-                    CHECK(BattleAtmosphere::profileForBattlefield(cave, theme, true).lampAlpha > profile.lampAlpha);
+                    CHECK(details.empty());
+                    CHECK(pools.empty());
+                    CHECK(profile.weather == BattleWeatherKind::CavernDust);
+                    CHECK(profile.particleCount > 0);
+                    CHECK(BattleAtmosphere::profileForBattlefield(cave, theme, true).particleCount > profile.particleCount);
                 }
                 else
                 {
@@ -307,7 +346,7 @@ TEST_CASE("Indoor bounce follows the room, not the weather or the space beyond a
     const auto cave = BattleAtmosphere::profileForBattlefield(16);
     REQUIRE(cave.indoorFill);
     const auto layer = BattleAtmosphere::ambientLayer(cave, 1032, 1);
-    auto rgba = BattleAtmosphere::generateRoomLightRgba(plan, *cave.indoorFill, true);
+    auto rgba = BattleAtmosphere::generateRoomLightRgba(plan, cave);
     auto sample = [&](int x) { return layer.sample(rgba, {36.f * (32 + x), 36.f * (32 + x)}).r; };
     CHECK(sample(32) > sample(21));
     CHECK(sample(21) > sample(17));
@@ -317,13 +356,19 @@ TEST_CASE("Indoor bounce follows the room, not the weather or the space beyond a
 
     const auto chamber = sample(30);
     for (int y = 20; y <= 44; ++y) plan.at(32, y).occupied = true;
-    rgba = BattleAtmosphere::generateRoomLightRgba(plan, *cave.indoorFill, true);
+    rgba = BattleAtmosphere::generateRoomLightRgba(plan, cave);
     const auto byWall = sample(30);
     CHECK(byWall < chamber);
     for (int x = 33; x <= 44; ++x)
         for (int y = 20; y <= 44; ++y) plan.at(x, y).ground = {};
-    rgba = BattleAtmosphere::generateRoomLightRgba(plan, *cave.indoorFill, true);
+    rgba = BattleAtmosphere::generateRoomLightRgba(plan, cave);
     CHECK(sample(30) == byWall);
+
+    auto basalt = cave;
+    basalt.caveStyle = CaveStyle::Volcanic;
+    rgba = BattleAtmosphere::generateRoomLightRgba(plan, basalt);
+    CHECK(sample(30) > byWall);
+    CHECK(sample(30) < chamber);
 }
 
 TEST_CASE("Fixture pools stay under their sprite as the campaign sun changes", "[chess][atmosphere]")
