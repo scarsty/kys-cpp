@@ -1206,10 +1206,10 @@ void BattleScenePaperRenderer::updatePaperBuildings(const Context& ctx, Point ca
                     const auto light = ctx.atmosphere.caveWallLight(ix, iy, kitCell, beacon);
                     if (light.texture)
                     {
-                        // Keep the wall's exact vertices, depth and sightline fade for all its layers.
+                        // Keep the wall's exact vertices and depth for all its layers.
                         const auto support = light.edge == 1 ? east : south;
                         auto overlay = paper_static_sprites_[support];
-                        overlay.wallLight = PaperSprite::WallLight{support, light.mount};
+                        overlay.wallLight = PaperSprite::WallLight{light.mount};
                         overlay.color = {255, 255, 255, 255};
                         auto layer = [&](Texture* texture, Rect src) {
                             overlay.texture = texture;
@@ -1507,8 +1507,6 @@ void BattleScenePaperRenderer::draw(const Context& ctx, std::pmr::memory_resourc
     {
         const RuntimeUnit* unit{};
         Pointf head;
-        Pointf torso;
-        Pointf spriteHead;
     };
     std::pmr::vector<PaperRoleBarAnchor> roleBarAnchors(frameMemory);
     roleBarAnchors.reserve(preparedActors.size());
@@ -1527,9 +1525,7 @@ void BattleScenePaperRenderer::draw(const Context& ctx, std::pmr::memory_resourc
         sprite.white = actor.white;
         if (actor.castsShadow)
         {
-            const float height = BattleSceneRenderMath::paperRoleInfoAnchorZ(actor.tex->dy, actor.tex->alphaBounds());
-            roleBarAnchors.push_back({&unit, actor.position + Pointf{0, 0, actor.roleInfoAnchorZ},
-                actor.position + Pointf{0, 0, height * 0.55f}, actor.position + Pointf{0, 0, height * 0.94f}});
+            roleBarAnchors.push_back({&unit, actor.position + Pointf{0, 0, actor.roleInfoAnchorZ}});
         }
         else
         {
@@ -1592,23 +1588,7 @@ void BattleScenePaperRenderer::draw(const Context& ctx, std::pmr::memory_resourc
     }
 
     for (auto& sprite : sprites)
-    {
         sprite.sortDepth = camera.getDepth(sprite.sortAnchor);
-        if (sprite.wallLight)
-            sprite.color.a = sprites[sprite.wallLight->support].color.a;
-        else if (sprite.caveRock)
-        {
-            auto distance = [&](Pointf target) {
-                return BattleSceneRenderMath::caveSightlineDistance(sprite.world, sprite.curve, cameraPosition, target);
-            };
-            for (const auto& actor : roleBarAnchors)
-            {
-                if (!actor.unit->alive) continue;
-                const float cover = smoothStep(-12, 4, std::max(distance(actor.torso), distance(actor.spriteHead)));
-                sprite.color.a = std::min(sprite.color.a, static_cast<uint8_t>(255 - 168 * cover));
-            }
-        }
-    }
     paper_sprite_order_.resize(sprites.size());
     std::iota(paper_sprite_order_.begin(), paper_sprite_order_.end(), std::size_t{0});
     std::ranges::sort(paper_sprite_order_, [&](std::size_t a, std::size_t b) {
@@ -1811,12 +1791,14 @@ void BattleScenePaperRenderer::draw(const Context& ctx, std::pmr::memory_resourc
     for (const auto index : paper_sprite_order_)
     {
         auto& sprite = sprites[index];
+        // A rear-facing cliff is hidden by its opaque cap, including its fixtures.
+        if (sprite.caveRock && sprite.curve.side
+            && !BattleSceneRenderMath::wallFacesCamera(sprite.world, cameraPosition)) continue;
         if (sprite.wallLight)
         {
-            if (!BattleSceneRenderMath::wallFacesCamera(sprite.world, cameraPosition)) continue;
             if (!sprite.wallLight->ornament)
             {
-                // Flicker changes brightness. Only the supporting wall controls opacity.
+                // Flicker changes brightness without making the hardware translucent.
                 const auto value = std::uint8_t(255 * KysChess::BattleAtmosphere::lampFlicker(
                     ctx.atmosphere.caveStyle(), sprite.wallLight->mount, atmosphereTimeSec));
                 sprite.color = {value, value, value, sprite.color.a};

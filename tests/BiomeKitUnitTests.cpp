@@ -131,39 +131,28 @@ TEST_CASE("Cave contours keep all shared edges welded and diagonal contacts inta
     }
 }
 
-TEST_CASE("Cave occlusion follows the curved cap and wall from either side", "[chess][biome_kit]")
+TEST_CASE("Cave caps and walls follow the same convex and concave corners", "[chess][biome_kit]")
 {
-    using namespace BattleSceneRenderMath;
+    using BattleSceneRenderMath::CaveCurve;
     BiomeKitScenePlan plan;
     plan.cells.resize(kCells);
-    plan.at(32, 32).foregroundPrimary = {BiomeKitPack::MountainCave, CaveKitSprite::kCaveCliffBase};
-    const auto curve = CaveCurve::cap(plan, 32, 32);
-    auto cap = paperCaveCellCorners(32, 32, 64, 36);
-    for (auto& corner : cap) corner.z = 84;
-    // The old sharp tip no longer hides the fighter. Just inside the arc it still does.
-    auto vertical = [&](float y) {
-        return caveSightlineDistance(cap, curve, {2304, y, 160}, {2304, y, 0});
-    };
-    CHECK(vertical(2304 - 33) < 0);
-    CHECK(vertical(2304 - 20) > 0);
-    const std::array<Pointf, 4> side{cap[0], cap[1], cap[1] - Pointf{0, 0, 84}, cap[0] - Pointf{0, 0, 84}};
-    const Pointf eye{2322, 2200, 45}, torso{2322, 2304, 45};
-    CHECK(caveSightlineDistance(side, curve.edge(0), eye, torso) > 0);
-    CHECK(caveSightlineDistance(side, curve.edge(0), torso, eye) > 0);
-    CHECK(caveSightlineDistance(side, curve.edge(0), eye, {2322, 2240, 45}) < 0);
-    // Outer ends feather over the next few pixels. Interior segments must never extend beyond the wall.
-    CHECK(caveSightlineDistance(side, curve.edge(0), {2301, 2200, 45}, {2301, 2304, 45}) == -3);
-    CHECK(caveSightlineDistance(side, curve.edge(0), {2400, 2307, 45}, {2304, 2307, 45}) == -3);
-    CHECK(caveSightlineDistance(side, curve.edge(0), {2329, 2200, 45}, {2329, 2304, 45}) < -12);
-
-    plan.at(31, 32).foregroundPrimary = plan.at(32, 31).foregroundPrimary = plan.at(32, 32).foregroundPrimary;
-    const auto concave = CaveCurve::cap(plan, 32, 32);
-    CHECK(caveSightlineDistance(cap, concave, {2304, 2262, 160}, {2304, 2262, 0}) > 0);
-    CHECK(caveSightlineDistance(cap, concave, {2304, 2250, 160}, {2304, 2250, 0}) < 0);
-    CHECK(caveSightlineDistance(cap, concave, {2304, 2200, 160}, {2304, 2200, 0}) < -12);
+    const BiomeKitSpriteRef rock{BiomeKitPack::MountainCave, CaveKitSprite::kCaveCliffBase};
+    plan.at(32, 32).foregroundPrimary = rock;
+    for (bool concave : {false, true})
+    {
+        if (concave) plan.at(31, 32).foregroundPrimary = plan.at(32, 31).foregroundPrimary = rock;
+        const auto cap = CaveCurve::cap(plan, 32, 32);
+        CHECK(cap.offset(0, 0).y == (concave ? -CaveCurve::maxShift : CaveCurve::maxShift));
+        for (int i = 0; i <= CaveCurve::steps; ++i)
+        {
+            const float u = float(i) / CaveCurve::steps;
+            CHECK(cap.edge(0).offset(u, 0).y == cap.offset(u, 0).y);
+            CHECK(cap.edge(0).offset(u, 1).y == cap.offset(u, 0).y);
+        }
+    }
 }
 
-TEST_CASE("Cave wall lights face the passage and never obstruct sight above the cap", "[chess][biome_kit]")
+TEST_CASE("Cave wall lights face the passage", "[chess][biome_kit]")
 {
     using namespace BattleSceneRenderMath;
     auto cap = paperCaveCellCorners(32, 32, 64, 36);
@@ -175,11 +164,6 @@ TEST_CASE("Cave wall lights face the passage and never obstruct sight above the 
         const Pointf outward{i == 1 ? 36.f : -36.f, 36, 0};
         CHECK(wallFacesCamera(face, center + outward));
         CHECK_FALSE(wallFacesCamera(face, center - outward));
-        for (float z : {54.f, 125.f})
-        {
-            const auto target = center + Pointf{0, 0, z};
-            CHECK((caveSightlineDistance(face, {}, target + outward, target) > 0) == (z < 84));
-        }
     }
 }
 

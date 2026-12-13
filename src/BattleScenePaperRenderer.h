@@ -113,7 +113,6 @@ private:
         bool caveRock{};
         struct WallLight
         {
-            std::size_t support;
             Point mount;
             bool ornament{};
         };
