@@ -178,6 +178,7 @@ void TextureWarpper::setTex(Texture* t)
     for (auto*& page : pendingColorPages) page = nullptr;
     pendingWhitePage = nullptr;
     Engine::getInstance()->getTextureSize(t, w, h);
+    pixelsPerUnit = 1;
     tex_rect[0] = {0, 0, w, h};
 }
 
@@ -230,7 +231,8 @@ static FrameSourceLookup readFrameSourceWithStatus(GroupInfo& group, const std::
     FrameSourceLookup result;
     TextureWarpper::RawSource source;
     source.trimTransparent = trimIconGroup(group.path);
-    source.fightSprite = fightSprite;
+    source.pixelsPerUnit = group.pixelsPerUnit;
+    source.fightSprite = fightSprite || source.pixelsPerUnit > 1;
     source.computeShadowFootprint = needsShadowFootprintGroup(group.path);
 
     auto appendArchive = [&](auto& archive) {
@@ -352,7 +354,7 @@ static bool uploadDecodedFrame(TextureWarpper& wrapper, int slot, const DecodedS
     const bool batching = atlas.isBatching();
     const auto& rgba = *decoded.rgba;
     const bool biomeKit = wrapper.group_info_->path.contains("/kit-");
-    const auto scaleMode = biomeKit ? SDL_SCALEMODE_LINEAR : SDL_SCALEMODE_PIXELART;
+    const auto scaleMode = biomeKit || wrapper.pixelsPerUnit > 1 ? SDL_SCALEMODE_LINEAR : SDL_SCALEMODE_PIXELART;
     // Only the 2x isometric ground footprint is submitted to the ground batcher.
     const bool biomeTile = biomeKit && rgba.w == 144 && rgba.h == 72;
     bool colorPlaced = false;
@@ -400,7 +402,7 @@ static bool uploadDecodedFrame(TextureWarpper& wrapper, int slot, const DecodedS
         wrapper.tex[slot] = createNormalizedTextureFromSurface(renderer, decoded.rgba.get());
         if (!wrapper.tex[slot]) return false;
         Engine::setTextureBlendMode(wrapper.tex[slot]);
-        if (biomeKit)
+        if (scaleMode == SDL_SCALEMODE_LINEAR)
         {
             SDL_SetTextureScaleMode(wrapper.tex[slot], SDL_SCALEMODE_LINEAR);
         }
@@ -448,15 +450,29 @@ std::shared_ptr<TextureWarpper> TextureWarpper::stageAnimation() const
         delete sprite;
     });
     staged->group_info_ = group_info_;
+    staged->pixelsPerUnit = pixelsPerUnit;
+    staged->setFrameAnchor(authoredAnchor_.x, authoredAnchor_.y);
     return staged;
+}
+
+void TextureWarpper::recordFrameGeometry(int slot, const DecodedSpriteSurface& decoded)
+{
+    shadow_footprints_[slot] = decoded.shadowFootprint;
+    if (slot != 0) return;
+    assert(decoded.rgba->w % pixelsPerUnit == 0 && decoded.rgba->h % pixelsPerUnit == 0);
+    w = decoded.rgba->w / pixelsPerUnit;
+    h = decoded.rgba->h / pixelsPerUnit;
+    dx = authoredAnchor_.x - decoded.cropOrigin.x;
+    dy = authoredAnchor_.y - decoded.cropOrigin.y;
+    if (group_info_->path.contains("/fight/")) alpha_bounds_ = logicalBounds(decoded.alphaBounds);
 }
 
 bool TextureWarpper::stageFrame(const std::shared_ptr<TextureWarpper>& staged, int slot, const DecodedSpriteSurface& decoded, bool optional)
 {
-    if (slot == 0 && staged->group_info_->path.contains("/fight/")) staged->alpha_bounds_ = decoded.alphaBounds;
-    if (slot >= 0 && slot < SUB_TEXTURE_COUNT) staged->shadow_footprints_[slot] = decoded.shadowFootprint;
-    return uploadDecodedFrame(*staged, slot, decoded, allowSpriteAtlasGroup(staged->group_info_->path),
-        slot == 0 && !decoded.whiteAlpha.empty(), optional, staged);
+    if (!uploadDecodedFrame(*staged, slot, decoded, allowSpriteAtlasGroup(staged->group_info_->path),
+        slot == 0 && !decoded.whiteAlpha.empty(), optional, staged)) return false;
+    staged->recordFrameGeometry(slot, decoded);
+    return true;
 }
 
 bool TextureWarpper::publishAnimation(TextureWarpper& staged, int frames, bool whiteMask)
@@ -478,8 +494,10 @@ bool TextureWarpper::publishAnimation(TextureWarpper& staged, int frames, bool w
     tex_white = staged.tex_white;
     tex_white_rect = staged.tex_white_rect;
     owns_tex_white = std::exchange(staged.owns_tex_white, false);
-    w = tex_rect[0].w;
-    h = tex_rect[0].h;
+    w = staged.w;
+    h = staged.h;
+    dx = staged.dx;
+    dy = staged.dy;
     count = frames;
     loaded = true;
     return true;
@@ -505,10 +523,7 @@ void TextureWarpper::applyPrimaryDecoded(const DecodedSpriteSurface& decoded, bo
             uploadWhiteMask(*this, decoded, allowSpriteAtlasGroup(group_info_->path), optional);
         return;
     }
-    const bool fightSprite = group_info_->path.contains("/fight/");
     const bool allowAtlas = allowSpriteAtlasGroup(group_info_->path);
-    if (fightSprite) alpha_bounds_ = decoded.alphaBounds;
-    shadow_footprints_[0] = decoded.shadowFootprint;
     if (!uploadDecodedFrame(*this, 0, decoded, allowAtlas, !decoded.whiteAlpha.empty(), optional))
     {
         loaded = true;
@@ -517,8 +532,7 @@ void TextureWarpper::applyPrimaryDecoded(const DecodedSpriteSurface& decoded, bo
         return;
     }
     count = 1;
-    w = decoded.rgba->w;
-    h = decoded.rgba->h;
+    recordFrameGeometry(0, decoded);
     if (!isUploadPending()) loaded = true;
 }
 
@@ -536,16 +550,10 @@ void TextureWarpper::load(bool optional, bool whiteMask)
         const bool fightSprite = group_info_->path.contains("/fight/");
         const bool allowAtlas = allowSpriteAtlasGroup(group_info_->path);
 
-        auto uploadSlot = [&](const DecodedSpriteSurface& decoded, int slot, bool captureMeta, bool needsWhite) -> bool {
-            if (captureMeta && fightSprite) alpha_bounds_ = decoded.alphaBounds;
-            if (slot >= 0 && slot < SUB_TEXTURE_COUNT) shadow_footprints_[slot] = decoded.shadowFootprint;
+        auto uploadSlot = [&](const DecodedSpriteSurface& decoded, int slot, bool needsWhite) -> bool {
             if (!uploadDecodedFrame(*this, slot, decoded, allowAtlas, needsWhite, optional))
                 return false;
-            if (slot == 0)
-            {
-                w = decoded.rgba->w;
-                h = decoded.rgba->h;
-            }
+            recordFrameGeometry(slot, decoded);
             return true;
         };
 
@@ -556,7 +564,7 @@ void TextureWarpper::load(bool optional, bool whiteMask)
             {
                 singleSource->extractWhiteAlpha = whiteMask;
                 const auto decoded = decodeRawSource(*singleSource);
-                if (decoded.rgba && uploadSlot(decoded, 0, true, whiteMask || fightSprite))
+                if (decoded.rgba && uploadSlot(decoded, 0, whiteMask || fightSprite))
                 {
                     count = 1;
                 }
@@ -588,7 +596,7 @@ void TextureWarpper::load(bool optional, bool whiteMask)
                 for (int i = 0; i < static_cast<int>(decodedFrames.size()); ++i)
                 {
                     const bool needsWhite = i == 0 && (fightSprite || (whiteMask && decodedFrames.size() == 1));
-                    if (!uploadSlot(decodedFrames[static_cast<std::size_t>(i)], i, i == 0, needsWhite))
+                    if (!uploadSlot(decodedFrames[static_cast<std::size_t>(i)], i, needsWhite))
                     {
                         break;
                     }
@@ -769,6 +777,7 @@ void TextureGroup::populateMetadata(const std::string& path, int load_from_path)
     }
     const bool has_index_txt = hasRootFile(files, "index.txt");
     const bool has_index_ka = hasRootFile(files, "index.ka");
+    info_.pixelsPerUnit = info_.path.contains("/fight/") && hasRootFile(files, "sprites@2x") ? 2 : 1;
 
     const auto indices = textureIndices(files);
     int max_index_num = -1;
@@ -803,8 +812,8 @@ void TextureGroup::populateMetadata(const std::string& path, int load_from_path)
         {
             continue;
         }
-        group_[i]->dx = 0;
-        group_[i]->dy = 0;
+        group_[i]->setFrameAnchor(0, 0);
+        group_[i]->pixelsPerUnit = info_.pixelsPerUnit;
         group_[i]->hasImage = i < indices.size() && indices[i];
         group_[i]->loaded = false;
     }
@@ -821,8 +830,7 @@ void TextureGroup::populateMetadata(const std::string& path, int load_from_path)
             {
                 continue;
             }
-            group_[entry.index]->dx = entry.dx;
-            group_[entry.index]->dy = entry.dy;
+            group_[entry.index]->setFrameAnchor(entry.dx, entry.dy);
         }
     }
     else
@@ -834,8 +842,7 @@ void TextureGroup::populateMetadata(const std::string& path, int load_from_path)
             {
                 continue;
             }
-            group_[i]->dx = binary_offsets[i * 2];
-            group_[i]->dy = binary_offsets[i * 2 + 1];
+            group_[i]->setFrameAnchor(binary_offsets[i * 2], binary_offsets[i * 2 + 1]);
         }
     }
 }

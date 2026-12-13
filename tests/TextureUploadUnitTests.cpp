@@ -9,6 +9,36 @@
 #include <memory>
 #include <vector>
 
+TEST_CASE("Fight sprite density keeps atlas sampling separate from anchored layout", "[texture]")
+{
+    TextureWarpper fighter;
+    fighter.pixelsPerUnit = 2;
+    fighter.tex_rect[0] = {331, 47, 120, 220};
+    fighter.tex_white_rect = {50, 204, 120, 220};
+    const auto frame = fighter.logicalBounds({0, 0, 120, 220});
+    CHECK(frame.w == 60);
+    CHECK(frame.h == 110);
+    const auto bounds = fighter.logicalBounds({5, 3, 114, 206});
+    CHECK(bounds.x == 2);
+    CHECK(bounds.y == 1);
+    CHECK(bounds.w == 58);
+    CHECK(bounds.h == 104);
+    const auto crop = fighter.sourceCrop(bounds);
+    CHECK(crop.x == 335);
+    CHECK(crop.y == 49);
+    CHECK(crop.w == 116);
+    CHECK(crop.h == 208);
+    CHECK(fighter.whiteSourceRect().h == 220);
+
+    TextureWarpper original;
+    original.tex_rect[0] = {21, 36, 60, 110};
+    const auto unscaled = original.sourceCrop(original.logicalBounds({2, 1, 58, 104}));
+    CHECK(unscaled.x == 23);
+    CHECK(unscaled.y == 37);
+    CHECK(unscaled.w == 58);
+    CHECK(unscaled.h == 104);
+}
+
 namespace
 {
 using SurfacePtr = std::unique_ptr<SDL_Surface, decltype(&SDL_DestroySurface)>;
@@ -746,4 +776,24 @@ TEST_CASE("Fight decode preserves authored alpha in the texture, bounds and whit
         CHECK(a == alpha[i]);
         CHECK(decoded.whiteAlpha[i] == alpha[i]);
     }
+
+    source.pixelsPerUnit = 2;
+    source.computeShadowFootprint = true;
+    const auto hd = decodeSpriteCandidates(source);
+    REQUIRE(hd.rgba);
+    CHECK(hd.cropOrigin.x == 0);
+    CHECK(hd.cropOrigin.y == 3);
+    CHECK(hd.rgba->w == 16);
+    CHECK(hd.rgba->h == 10);
+    CHECK(hd.alphaBounds.y == 3);
+    CHECK(hd.shadowFootprint.solidBounds.y == 3);
+    REQUIRE(hd.whiteAlpha.size() == 160);
+    for (int y = 0; y < hd.rgba->h; ++y)
+        for (int x = 0; x < hd.rgba->w; ++x)
+        {
+            Uint8 r{}, g{}, b{}, a{};
+            REQUIRE(SDL_ReadSurfacePixel(hd.rgba.get(), x, y, &r, &g, &b, &a));
+            CHECK(a == alpha[(y + hd.cropOrigin.y * 2) * w + x]);
+            CHECK(a == hd.whiteAlpha[y * hd.rgba->w + x]);
+        }
 }

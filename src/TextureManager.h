@@ -27,6 +27,7 @@ struct GroupInfo
 #endif
     AtlasManager atlas;
     std::string path;
+    int pixelsPerUnit = 1;
     // Normalized lowercase filenames from the active zip or atlas, cached once per open/refresh for O(1) lookup.
     std::unordered_set<std::string> archiveEntries;
 };
@@ -57,7 +58,15 @@ struct TextureWarpper
     Rect tex_white_rect{};
     bool owns_tex[SUB_TEXTURE_COUNT]{};
     bool owns_tex_white{};
+    // Layout and anchors use game units. Atlas rectangles and shadow footprints use texels.
     int w = 0, h = 0, dx = 0, dy = 0;
+    int pixelsPerUnit = 1;
+    void setFrameAnchor(int x, int y)
+    {
+        authoredAnchor_ = {x, y};
+        dx = x;
+        dy = y;
+    }
     bool loaded = false;
     bool hasImage{};
     uint8_t pendingUploads{};
@@ -73,6 +82,20 @@ struct TextureWarpper
     FPoint sourceOrigin(int i = 0) const { return {static_cast<float>(tex_rect[i].x), static_cast<float>(tex_rect[i].y)}; }
     Rect whiteSourceRect() const { return tex_white_rect.w > 0 ? tex_white_rect : Rect{0, 0, w, h}; }
     FPoint whiteSourceOrigin() const { return {static_cast<float>(tex_white_rect.x), static_cast<float>(tex_white_rect.y)}; }
+    Rect logicalBounds(Rect pixels) const
+    {
+        const int x = pixels.x / pixelsPerUnit;
+        const int y = pixels.y / pixelsPerUnit;
+        // Round outwards so a partially covered edge still contributes to the silhouette.
+        return {x, y, (pixels.x + pixels.w + pixelsPerUnit - 1) / pixelsPerUnit - x,
+            (pixels.y + pixels.h + pixelsPerUnit - 1) / pixelsPerUnit - y};
+    }
+    Rect sourceCrop(Rect logical, int i = 0) const
+    {
+        const auto src = sourceRect(i);
+        return {src.x + logical.x * pixelsPerUnit, src.y + logical.y * pixelsPerUnit,
+            logical.w * pixelsPerUnit, logical.h * pixelsPerUnit};
+    }
 
     GroupInfo* group_info_ = nullptr;
     int num_ = -1;
@@ -100,6 +123,8 @@ struct TextureWarpper
     }
 
 private:
+    SDL_Point authoredAnchor_{};
+    void recordFrameGeometry(int slot, const DecodedSpriteSurface& decoded);
     void destory();
     std::optional<Rect> alpha_bounds_;
     SpriteShadowFootprint shadow_footprints_[SUB_TEXTURE_COUNT]{};

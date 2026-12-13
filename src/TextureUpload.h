@@ -22,6 +22,7 @@ struct DecodedSpriteSurface
 {
     std::unique_ptr<SDL_Surface, decltype(&SDL_DestroySurface)> rgba{nullptr, SDL_DestroySurface};
     SDL_Rect alphaBounds{};
+    SDL_Point cropOrigin{}; // Offset in game units of the packed image within the authored frame.
     SpriteShadowFootprint shadowFootprint{};
     std::vector<Uint8> whiteAlpha;
 };
@@ -39,6 +40,7 @@ struct SpriteRawSource
     bool fightSprite{};
     bool computeShadowFootprint{};
     bool extractWhiteAlpha{};
+    int pixelsPerUnit = 1;
 };
 
 // Thread-safe CPU decode: PNG/WebP use stateless direct decoders; other formats fall back to mutex-serialized SDL_image.

@@ -153,6 +153,38 @@ SDL_Surface* tryDecodeWebpDirect(std::span<const char> bytes)
     return surface;
 }
 
+// A held pose may occupy only a small part of a large spell canvas. Trim transparent
+// margins on whole game units and keep a filtering gutter wherever space permits.
+void trimFightPadding(DecodedSpriteSurface& decoded, int density)
+{
+    auto& bounds = decoded.alphaBounds;
+    const auto& surface = *decoded.rgba;
+    if (bounds.w == 0 || bounds.h == 0) return;
+    const int x = std::max(0, bounds.x / density - 1) * density;
+    const int y = std::max(0, bounds.y / density - 1) * density;
+    const auto end = [density](int edge, int limit) {
+        return std::min(limit, ((edge + density - 1) / density + 1) * density);
+    };
+    const int w = end(bounds.x + bounds.w, surface.w) - x;
+    const int h = end(bounds.y + bounds.h, surface.h) - y;
+    if (w == surface.w && h == surface.h) return;
+    auto* cropped = SDL_CreateSurface(w, h, SDL_PIXELFORMAT_RGBA32);
+    if (!cropped) return;
+    auto* alpha = decoded.whiteAlpha.data();
+    const auto* src = static_cast<const Uint8*>(surface.pixels) + y * surface.pitch + 4 * x;
+    auto* dst = static_cast<Uint8*>(cropped->pixels);
+    for (int row = 0; row < h; ++row)
+    {
+        std::memcpy(dst + row * cropped->pitch, src + row * surface.pitch, 4 * w);
+        std::memmove(alpha + row * w, alpha + (y + row) * surface.w + x, w);
+    }
+    decoded.whiteAlpha.resize(w * h);
+    decoded.rgba.reset(cropped);
+    decoded.cropOrigin = {x / density, y / density};
+    bounds.x -= x;
+    bounds.y -= y;
+}
+
 SDL_Surface* decodeWithSdlImageLocked(std::span<const char> bytes)
 {
     // SDL_image's internal codec init counter is non-atomic; serialize the fallback path across threads.
@@ -369,14 +401,22 @@ DecodedSpriteSurface decodeSpriteFromFile(const std::string& filename, bool trim
 DecodedSpriteSurface decodeSpriteCandidates(const SpriteRawSource& source)
 {
     const bool white = source.fightSprite || source.extractWhiteAlpha;
+    const bool trimFight = source.fightSprite && source.pixelsPerUnit > 1;
+    const bool analyzeShadow = source.computeShadowFootprint && !trimFight;
     for (const auto& candidate : source.candidates)
     {
         DecodedSpriteSurface decoded = !candidate.bytes.empty()
             ? decodeSpriteFromMemory(candidate.bytes, source.trimTransparent, source.fightSprite, white,
-                source.fightSprite, source.computeShadowFootprint)
+                source.fightSprite, analyzeShadow)
             : decodeSpriteFromFile(candidate.filename, source.trimTransparent, source.fightSprite, white,
-                source.fightSprite, source.computeShadowFootprint);
-        if (decoded.rgba) return decoded;
+                source.fightSprite, analyzeShadow);
+        if (!decoded.rgba) continue;
+        if (trimFight)
+        {
+            trimFightPadding(decoded, source.pixelsPerUnit);
+            if (source.computeShadowFootprint) decoded.shadowFootprint = computeSpriteShadowFootprint(*decoded.rgba);
+        }
+        return decoded;
     }
     return {};
 }

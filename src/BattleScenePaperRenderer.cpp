@@ -1393,16 +1393,16 @@ void BattleScenePaperRenderer::draw(const Context& ctx, std::pmr::memory_resourc
             : 0;
         auto* rawTex = tex->getTexture(frameIdx);
         if (!rawTex) return;
-        const Rect src = tex->sourceRect(frameIdx);
-        const auto bounds = BattleSceneRenderMath::paperSilhouetteBounds(src, tex->alphaBounds(),
+        const Rect frame{0, 0, tex->w, tex->h};
+        const auto bounds = BattleSceneRenderMath::paperSilhouetteBounds(frame, tex->alphaBounds(),
             clampRootToGround ? &tex->shadowFootprint(frameIdx) : nullptr);
-        const Rect crop = bounds.value_or(Rect{0, 0, src.w, src.h});
+        const Rect crop = bounds.value_or(frame);
         const float contentW = crop.w * scale, contentH = crop.h * scale;
         const float left = crop.x * scale - tex->dx;
         const float top = BattleSceneRenderMath::groundedSilhouetteTop(float(tex->dy), scale, bounds) - crop.y * scale;
         paper_shadow_casters_.push_back({
             .texture = rawTex,
-            .srcRect = SDL_Rect{ src.x + crop.x, src.y + crop.y, crop.w, crop.h },
+            .srcRect = tex->sourceCrop(crop, frameIdx),
             .anchor = anchor,
             .paperRight = paperRight,
             .left = left,
@@ -1685,7 +1685,7 @@ void BattleScenePaperRenderer::draw(const Context& ctx, std::pmr::memory_resourc
         const bool prop = sprite.silhouetteOpacity > 0 || (sprite.selfLit && sprite.animationPhase.has_value());
         if (prop || (sprite.isRoleSprite && sprite.rot == 0 && !sprite.faceCamera))
         {
-            const auto bounds = BattleSceneRenderMath::paperSilhouetteBounds(sprite.tex->sourceRect(frameIdx),
+            const auto bounds = BattleSceneRenderMath::paperSilhouetteBounds({0, 0, sprite.tex->w, sprite.tex->h},
                 sprite.tex->alphaBounds(), prop ? &sprite.tex->shadowFootprint(frameIdx) : nullptr);
             top = BattleSceneRenderMath::groundedSilhouetteTop(top, sprite.spriteScale, bounds);
         }
@@ -1712,13 +1712,12 @@ void BattleScenePaperRenderer::draw(const Context& ctx, std::pmr::memory_resourc
             localPoint(right, bottom),
             localPoint(left, bottom),
         };
-        const auto colorOrigin = sprite.tex->sourceOrigin(frameIdx);
-        const std::array<FPoint, 4> source{
-            FPoint{ colorOrigin.x, colorOrigin.y },
-            FPoint{ colorOrigin.x + static_cast<float>(sprite.tex->w), colorOrigin.y },
-            FPoint{ colorOrigin.x + static_cast<float>(sprite.tex->w), colorOrigin.y + static_cast<float>(sprite.tex->h) },
-            FPoint{ colorOrigin.x, colorOrigin.y + static_cast<float>(sprite.tex->h) },
+        const auto sourceCorners = [](Rect rect) {
+            const float l = float(rect.x), t = float(rect.y);
+            const float r = l + rect.w, b = t + rect.h;
+            return std::array<FPoint, 4>{FPoint{l, t}, FPoint{r, t}, FPoint{r, b}, FPoint{l, b}};
         };
+        const auto source = sourceCorners(sprite.tex->sourceRect(frameIdx));
         Color color = sprite.color;
         color.a = sprite.alpha;
         if (sprite.isRoleSprite || sprite.usePerspectiveMesh)
@@ -1769,8 +1768,8 @@ void BattleScenePaperRenderer::draw(const Context& ctx, std::pmr::memory_resourc
                 if (sprite.tex->tex_white)
                 {
                     const auto whiteOrigin = sprite.tex->whiteSourceOrigin();
-                    const float shiftX = whiteOrigin.x - colorOrigin.x;
-                    const float shiftY = whiteOrigin.y - colorOrigin.y;
+                    const float shiftX = whiteOrigin.x - source[0].x;
+                    const float shiftY = whiteOrigin.y - source[0].y;
                     if (shiftX != 0.0f || shiftY != 0.0f)
                     {
                         for (auto& uv : paper_plane_source_)
@@ -1793,13 +1792,7 @@ void BattleScenePaperRenderer::draw(const Context& ctx, std::pmr::memory_resourc
                 sprite.tex->createWhiteTexture();
                 if (sprite.tex->tex_white)
                 {
-                    const auto whiteOrigin = sprite.tex->whiteSourceOrigin();
-                    const std::array<FPoint, 4> whiteSource{
-                        FPoint{ whiteOrigin.x, whiteOrigin.y },
-                        FPoint{ whiteOrigin.x + static_cast<float>(sprite.tex->w), whiteOrigin.y },
-                        FPoint{ whiteOrigin.x + static_cast<float>(sprite.tex->w), whiteOrigin.y + static_cast<float>(sprite.tex->h) },
-                        FPoint{ whiteOrigin.x, whiteOrigin.y + static_cast<float>(sprite.tex->h) },
-                    };
+                    const auto whiteSource = sourceCorners(sprite.tex->whiteSourceRect());
                     renderPaperProjectedPlane(ctx.lightingRenderer, camera, sprite.tex->tex_white,
                         world, whiteSource, 1, 1, {255, 255, 255, sprite.white});
                 }

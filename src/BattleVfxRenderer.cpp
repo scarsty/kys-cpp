@@ -426,10 +426,11 @@ void BattleLightingRenderer::drawActor(TextureWarpper& texture, const BattleFogO
 
     if (beforeDraw) beforeDraw();
     const auto offsetSource = [&](FPoint origin) -> std::span<const FPoint> {
-        if (origin.x == 0.0f && origin.y == 0.0f) return baseSource;
+        const float density = static_cast<float>(texture.pixelsPerUnit);
+        if (density == 1.0f && origin.x == 0.0f && origin.y == 0.0f) return baseSource;
         actor_source_.resize(baseSource.size());
         for (std::size_t i = 0; i < baseSource.size(); ++i)
-            actor_source_[i] = {baseSource[i].x + origin.x, baseSource[i].y + origin.y};
+            actor_source_[i] = {baseSource[i].x * density + origin.x, baseSource[i].y * density + origin.y};
         return actor_source_;
     };
     const int resolvedFrame = (frameIndex >= 0 && frameIndex < texture.count && texture.getTexture(frameIndex))

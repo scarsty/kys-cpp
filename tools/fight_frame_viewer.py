@@ -109,14 +109,15 @@ class LoadedFrame:
     dx: int
     dy: int
     image: Image.Image
+    pixels_per_unit: int = 1
 
     def render_frame(self) -> RenderFrame:
         return RenderFrame(
             index=self.index,
             dx=self.dx,
             dy=self.dy,
-            width=self.image.width,
-            height=self.image.height,
+            width=self.image.width // self.pixels_per_unit,
+            height=self.image.height // self.pixels_per_unit,
         )
 
 
@@ -274,12 +275,13 @@ def load_fight_pack(source_path: Path) -> FightPack:
         frame_counts = parse_fightframe_text(raw_fightframe.decode("utf-8-sig", errors="replace"))
 
         offsets = load_offsets(accessor)
+        density = 2 if accessor.read_bytes("sprites@2x") is not None else 1
         frames: dict[int, LoadedFrame] = {}
         for index, (dx, dy) in enumerate(offsets):
             variants = load_image_variants(accessor, index)
             if not variants:
                 continue
-            frames[index] = LoadedFrame(index=index, dx=dx, dy=dy, image=variants[0])
+            frames[index] = LoadedFrame(index=index, dx=dx, dy=dy, image=variants[0], pixels_per_unit=density)
 
         return FightPack(source_path=source_path, frame_counts=frame_counts, frames=frames)
     finally:
@@ -306,7 +308,7 @@ def scaled_image(image: Image.Image, zoom: float) -> Image.Image:
             max(1, round(image.width * zoom)),
             max(1, round(image.height * zoom)),
         ),
-        RESAMPLING.NEAREST,
+        RESAMPLING.LANCZOS if zoom < 1 else RESAMPLING.NEAREST,
     )
 
 
@@ -323,7 +325,7 @@ def compose_offset_frame(frame: LoadedFrame, margin: int = 12, background: tuple
     draw.line((layout.origin_x, 0, layout.origin_x, layout.height), fill=(53, 80, 107, 255))
     placement = layout.placements[0]
     image = frame.image if frame.image.mode == "RGBA" else frame.image.convert("RGBA")
-    canvas.alpha_composite(image, (placement.x, placement.y))
+    canvas.alpha_composite(scaled_image(image, 1 / frame.pixels_per_unit), (placement.x, placement.y))
     return canvas
 
 
@@ -626,7 +628,7 @@ class FightFrameViewerApp:
 
         layout = compute_offset_layout([frame.render_frame()], margin=32)
         zoom = self.zoom_var.get()
-        image = scaled_image(frame.image, zoom)
+        image = scaled_image(frame.image, zoom / frame.pixels_per_unit)
         x = layout.placements[0].x * zoom
         y = layout.placements[0].y * zoom
         origin_x = layout.origin_x * zoom
