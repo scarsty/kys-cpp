@@ -1325,36 +1325,12 @@ void BattleSceneSekiro::AI(Role* r)
     }
 }
 
-int BattleSceneSekiro::checkResult()
-{
-    int team0 = getTeamMateCount(0);
-    int team1 = enemies_.size() + getTeamMateCount(1);
-    if (team0 > 0 && team1 == 0)
-    {
-        return 0;
-    }
-    if (team0 == 0 && team1 >= 0)
-    {
-        return 1;
-    }
-    return -1;
-}
-
 void BattleSceneSekiro::setRoleInitState(Role* r)
 {
     BattleScene::setRoleInitState(r);
-    if (r->Team == 0)
-    {
-        r->HP = r->MaxHP;
-        r->MP = r->MaxMP;
-        r->PhysicalPower = (std::max)(r->PhysicalPower, 90);
-    }
-    else
-    {
-        r->HP = r->MaxHP;
-        r->MP = r->MaxMP;
-        r->PhysicalPower = (std::max)(r->PhysicalPower, 90);
-    }
+    r->HP = r->MaxHP;
+    r->MP = r->MaxMP;
+    r->PhysicalPower = (std::max)(r->PhysicalPower, 90);
 
     auto p = pos45To90(r->X(), r->Y());
 
@@ -1419,44 +1395,6 @@ void BattleSceneSekiro::renderExtraRoleInfo(Role* r, int x, int y)
     posture = posture / 2 * 2;
     Rect r2 = { hp_x + hp_max_w / 2 - posture / 2, hp_y + 5 * tile_scale, posture, hp_h - tile_scale };
     Engine::getInstance()->renderSquareTexture(&r2, background_color, 192 * alpha);
-}
-
-Role* BattleSceneSekiro::findNearestEnemy(int team, Pointf p)
-{
-    double dis = 4096;
-    Role* r0 = nullptr;
-    for (auto r1 : battle_roles_)
-    {
-        if (r1->Dead == 0 && team != r1->Team)
-        {
-            auto dis1 = EuclidDis(p, r1->Pos);
-            if (dis1 < dis)
-            {
-                dis = dis1;
-                r0 = r1;
-            }
-        }
-    }
-    return r0;
-}
-
-Role* BattleSceneSekiro::findFarthestEnemy(int team, Pointf p)
-{
-    double dis = 0;
-    Role* r0 = nullptr;
-    for (auto r1 : battle_roles_)
-    {
-        if (r1->Dead == 0 && team != r1->Team)
-        {
-            auto dis1 = EuclidDis(p, r1->Pos);
-            if (dis1 > dis)
-            {
-                dis = dis1;
-                r0 = r1;
-            }
-        }
-    }
-    return r0;
 }
 
 //前摇

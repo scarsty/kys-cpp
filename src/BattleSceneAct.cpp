@@ -4,11 +4,6 @@
 #include "filefunc.h"
 #include <limits>
 
-bool BattleSceneAct::usePaperPresentation() const
-{
-    return GameUtil::getInstance()->getInt("game", "battle_presentation", 0) != 0;
-}
-
 void BattleSceneAct::drawClassicPresentation()
 {
     Engine::getInstance()->setRenderTarget("scene");
@@ -75,8 +70,7 @@ void BattleSceneAct::drawClassicPresentation()
                 {
                     int num = earth_layer_.data(ix, iy) / 2;
                     Color color = { 255, 255, 255, 255 };
-                    bool need_draw = true;
-                    if (need_draw && num > 0)
+                    if (num > 0)
                     {
                         TextureManager::getInstance()->renderTexture("smap", num, p.x, p.y / 2, { color });
                     }
@@ -421,6 +415,21 @@ Pointf BattleSceneAct::getPaperMoveDirection(float input_right, float input_forw
     return paper_right * input_right + view_direction * input_forward;
 }
 
+int BattleSceneAct::checkResult()
+{
+    int team0 = getTeamMateCount(0);
+    int team1 = enemies_.size() + getTeamMateCount(1);
+    if (team0 > 0 && team1 == 0)
+    {
+        return 0;
+    }
+    if (team0 == 0 && team1 >= 0)
+    {
+        return 1;
+    }
+    return -1;
+}
+
 Role* BattleSceneAct::findNearestEnemy(int team, Pointf p)
 {
     Role* nearest = nullptr;
@@ -438,6 +447,25 @@ Role* BattleSceneAct::findNearestEnemy(int team, Pointf p)
         }
     }
     return nearest;
+}
+
+Role* BattleSceneAct::findFarthestEnemy(int team, Pointf p)
+{
+    Role* farthest = nullptr;
+    double farthest_distance = 0;
+    for (auto role : battle_roles_)
+    {
+        if (role && role->Team != team && role->Dead == 0)
+        {
+            double distance = EuclidDis(role->Pos, p);
+            if (distance > farthest_distance)
+            {
+                farthest = role;
+                farthest_distance = distance;
+            }
+        }
+    }
+    return farthest;
 }
 
 void BattleSceneAct::setID(int id)

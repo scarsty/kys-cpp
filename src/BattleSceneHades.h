@@ -41,10 +41,7 @@ protected:
 
     void renderExtraRoleInfo(Role* r, int x, int y) override;
     //int calHurt(Role* r0, Role* r1);
-    virtual int checkResult() override;
     virtual void setRoleInitState(Role* r) override;
-    Role* findNearestEnemy(int team, Pointf p);
-    Role* findFarthestEnemy(int team, Pointf p);
     int calCast(int act_type, int operation_type, Role* r);
     int calCoolDown(int act_type, int operation_type, Role* r);
 

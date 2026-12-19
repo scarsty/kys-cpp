@@ -10,7 +10,7 @@ class BattleSceneSekiro : public BattleSceneAct
 public:
     BattleSceneSekiro();
     virtual void draw() override;
-    virtual void dealEvent(EngineEvent& e) override;     //战场主循环
+    virtual void dealEvent(EngineEvent& e) override;    //战场主循环
     void updateFrame() override;
     virtual void dealEvent2(EngineEvent& e) override;    //用于停止自动
     virtual void onEntrance() override;
@@ -22,12 +22,9 @@ public:
 
     virtual void onPressedCancel() override {}
 
-    virtual int checkResult() override;
     virtual void setRoleInitState(Role* r) override;
 
     void renderExtraRoleInfo(Role* r, int x, int y) override;
-    Role* findNearestEnemy(int team, Pointf p);
-    Role* findFarthestEnemy(int team, Pointf p);
     int calCast(int act_type, int operation_type, Role* r);
     int calCoolDown(int act_type, int operation_type, Role* r);
 
@@ -39,7 +36,7 @@ protected:
     void drawClassicExtraEffects() override;
     int swordLightYOffset() const override { return -40; }
 
-    const double MAX_POSTURE = 100;
+    static constexpr double MAX_POSTURE = 100;
 
     int switch_magic_ = 0;
 

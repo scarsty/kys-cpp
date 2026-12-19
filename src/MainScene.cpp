@@ -528,14 +528,7 @@ bool MainScene::isOutScreen(int x, int y)
 bool MainScene::canWalk(int x, int y)
 {
     //这里不需要加，实际上入口都是无法走到的
-    if (isOutLine(x, y) || isBuilding(x, y))    // || isWater(x, y))
-    {
-        return false;
-    }
-    else
-    {
-        return true;
-    }
+    return !isOutLine(x, y) && !isBuilding(x, y);    // || isWater(x, y)
 }
 
 bool MainScene::checkEntrance(int x, int y, bool only_check /*= false*/)

@@ -122,14 +122,16 @@ public:
 
     void backRun() override {}
 
-    bool usePaperPresentation() const;
+    using BattleScene::usePaperPresentation;
     void initializePaperPresentation();
     void drawPaperPresentation();
     void handlePaperPresentationEvent(EngineEvent& e);
     void updatePaperCamera();
     void panPaperCamera(FPoint delta);
     void handleActionBattleShortcuts(const EngineEvent& e);
+    int checkResult() override;
     Role* findNearestEnemy(int team, Pointf p);
+    Role* findFarthestEnemy(int team, Pointf p);
 
     bool canWalk45(int x, int y)
     {
