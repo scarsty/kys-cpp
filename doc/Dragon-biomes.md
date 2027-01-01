@@ -32,7 +32,7 @@
 2. 把 `biomes/` 放在游戏根目录，按**图库和图号**绑定材质。同一编号在不同图库可以是不同的图。数组位置、文件摘要及可选的 `source` 均不决定绑定。
 3. 用相同键合并 `surfaces.json` 和 `interiors.json`。混合遮罩 `mask` 的尺寸等于实际图片尺寸，`relief`、`pane` 和接地线使用一半尺寸。建议先验证 `smap/154.webp` 的水纹与 `smap/494.webp` 的静止石块，再检查小村的墙面灯光和室内遮雨。
 4. 完整包的 `resource/pack.json` 和各图库 `index.json` 提供尺寸、变体、遮罩和山体覆盖范围等可选信息。只有标准偏移和编号图片时，引擎会读取所用图号的尺寸。完整索引可减少首次进入地图时的解码，并保留原始 MMAP 对地面的覆盖信息。修改裁切或尺寸时要同步更新索引和遮罩。可移除过时的索引以回到自动测量。
-5. 角色站姿标注在 `resource/battle/index.json`，战斗分帧在 `resource/fight/fightNNN/anchors.json`。`feet` 给出相对定位点的逻辑坐标，可标单脚或双脚。空数组表示腾空。没有标注时仍可按标准偏移绘图。共享头像的角色可以用 `[dragon_role_portraits]` 的 `R111 = you-ju` 或 `[dragon_role_fighters]` 的 `R140 = feng-qingyang` 选择变体，其他 MOD 应按自己的角色表修改。招式光晕按 `resource/eft/index.json` 的 `clips` 起点加局部帧号查询。
+5. 战斗分帧的接地点标注在 `resource/fight/fightNNN/anchors.json`。`feet` 给出相对定位点的逻辑坐标，可标单脚或双脚。空数组表示腾空。没有标注时仍可按标准偏移绘图。共享头像的角色可以用 `[dragon_role_portraits]` 的 `R111 = you-ju` 选择变体，其他 MOD 应按自己的角色表修改。招式光晕按 `resource/eft/index.json` 的 `clips` 起点加局部帧号查询。
 
 | 编号图，路径相对于 `resource/` | `biomes/biome.json` 的绑定 |
 | --- | --- |

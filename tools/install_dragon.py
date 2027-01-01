@@ -1,6 +1,7 @@
 """Build a new, local KYS-CPP game directory from game-dragon 2x and the numbered HD kit."""
 import argparse
 import io
+import json
 import re
 import shutil
 import struct
@@ -10,12 +11,13 @@ from zipfile import ZipFile
 from PIL import Image
 
 # Only the art is interchangeable. Keep KYS-CPP's own maps, events, database and UI.
-GROUP = r"resource/(?:smap|mmap|battle(?:/stances)?|head|item|fight/fight\d+|eft/(?:eft\d+|unassigned))"
+GROUP = r"resource/(?:smap|mmap|battle|head|item|fight/fight\d+|eft/(?:eft\d+|unassigned))"
 STANDARD = re.compile(GROUP + r"/(?:\d+(?:_\d+)?\.(?:png|webp)|(?:fightframe|index)\.(?:ka|txt))")
 NUMBERED = re.compile(r"(\d+)(?:_\d+)?\.(?:png|webp)")
 SIDECAR = re.compile(
-    r"biomes/[\w-]+\.(?:json|png|md)|resource/pack\.json|resource/eft/index\.json|"
-    + GROUP + r"/(?:(?:index|anchors)\.json|(?:masks/\d+|variants/\d+(?:-[a-z0-9_-]+)?|connected/\d+-\d+)\.(?:png|webp))"
+    r"biomes/[\w-]+\.(?:json|webp|png|md)|resource/eft/index\.json|"
+    r"resource/head/variants/\d+-[a-z0-9_-]+\.(?:png|webp)|"
+    + GROUP + r"/(?:(?:index|anchors)\.json|(?:masks/\d+|variants/\d+|connected/\d+-\d+)\.(?:png|webp))"
 )
 
 
@@ -27,7 +29,7 @@ def dragon_roles():
                              (461, 478, "wood"), (479, 496, "bronze"), (497, 515, "ninja")):
         choices.update(dict.fromkeys(range(first, last + 1), key))
     choices.update({i: f"jinlong-{i}" for i in range(578, 589)})
-    return ("\n[dragon_role_fighters]\nR140 = feng-qingyang\n\n[dragon_role_portraits]\n"
+    return ("\n[dragon_role_portraits]\n"
             + "".join(f"R{i} = {key}\n" for i, key in sorted(choices.items())))
 
 
@@ -67,9 +69,6 @@ def fill_missing(archive, folder):
             return 0
         index.write_bytes(b"".join(struct.pack("<hh", *dst.get(i, (0, 0))) for i in range(max(dst) + 1)))
         table.write_text("".join(f"{i}: {dst[i][0]}, {dst[i][1]}\n" for i in sorted(existing | added)), encoding="ascii")
-        for name in ("fightframe.txt", "fightframe.ka"):
-            if name in old.NameToInfo:
-                (folder / name).write_bytes(old.read(name))
         return len(added)
 
 
@@ -81,11 +80,22 @@ def stage_art(kit, game, extras=True):
                 if tile.size != (144, 72):
                     raise ValueError(f"{name} is not a 4x tile")
         for entry in source.infolist():
-            if STANDARD.fullmatch(entry.filename):
+            if STANDARD.fullmatch(entry.filename) or entry.filename == "resource/fight/MISSING.md":
                 source.extract(entry, game)
                 count += entry.filename.endswith((".webp", ".png"))
             elif extras and SIDECAR.fullmatch(entry.filename):
                 source.extract(entry, game)
+        if extras and "resource/pack.json" in source.NameToInfo:
+            pack = json.loads(source.read("resource/pack.json"))
+            index_path = game / "resource/battle/index.json"
+            if index_path.exists():
+                # Only the numbered terrain is used in KYS-CPP.
+                index = json.loads(index_path.read_bytes())
+                tiles = [row for row in index["sprites"] if row.get("category") != "fighters"]
+                index["sprites"] = tiles
+                pack["banks"]["battle"] = len(tiles)
+                index_path.write_text(json.dumps(index, separators=(",", ":")), encoding="utf-8")
+            (game / "resource/pack.json").write_text(json.dumps(pack, separators=(",", ":")), encoding="utf-8")
     return count
 
 
@@ -99,11 +109,10 @@ def stage_extras(base, game):
                 added += 1
     for group in ("mmap", "smap"):
         added += fill_missing(base / (group + ".zip"), game / group)
-    for group in ("fight", "eft"):
-        for archive in (base / group).glob("*.zip"):
-            folder = game / group / archive.stem
-            if not folder.exists() and re.fullmatch(r"(?:fight|eft|bld)\d+", archive.stem):
-                added += fill_missing(archive, folder)
+    for archive in (base / "eft").glob("*.zip"):
+        folder = game / "eft" / archive.stem
+        if not folder.exists() and re.fullmatch(r"(?:eft|bld)\d+", archive.stem):
+            added += fill_missing(archive, folder)
     return added
 
 

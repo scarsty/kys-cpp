@@ -1,35 +1,18 @@
 #include "SpriteMetadata.h"
 #include "MapEffects.h"
 #include "GameUtil.h"
-#include "filefunc.h"
 #include <kys/map_effects/sprite.hpp>
 #include <glaze/glaze.hpp>
 #include <algorithm>
-#include <array>
 #include <cmath>
 #include <format>
-#include <memory>
-#include <optional>
+#include <map>
 #include <set>
 #include <unordered_map>
 
 namespace SpriteMetadata
 {
-using Feet = std::vector<std::array<float, 2>>;
 constexpr int scale = 4;
-struct Variant
-{
-    std::string image;
-    int width = 0, height = 0, x = 0, y = 0, scale = 0;
-    std::optional<Feet> feet;
-};
-struct Pose
-{
-    int id = -1, width = 0, height = 0, scale = 0;
-    std::optional<Feet> feet;
-    std::map<std::string, Variant> fighters;
-    std::string file;
-};
 struct Head
 {
     int id = -1;
@@ -58,9 +41,8 @@ struct Art
     std::map<std::string, TextureWarpper> variants;
     std::unordered_map<int, Head> heads;
     std::set<std::string> loaded;
-    std::unordered_map<TextureWarpper*, Pose> poses;
+    std::unordered_map<const TextureWarpper*, FighterAnchor> anchors;
     std::unordered_map<std::string, std::vector<Accent>> effects;
-    void loadPoses(const std::string& path);
     void loadEffects();
 };
 
@@ -77,45 +59,27 @@ bool enabled()
     return active;
 }
 
-static TextureWarpper* variant(TextureWarpper* base, const std::string& group, const std::string& key,
-    const std::string& image, const Variant* pose = nullptr)
+static TextureWarpper* portraitVariant(TextureWarpper* base, const std::string& key, const std::string& image)
 {
     if (key.empty() || key.size() > 48 || key.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789_-") != std::string::npos)
     {
         return base;
     }
-    auto relative = std::format("variants/{}-{}{}", base->num_, key, pose ? ".png" : ".webp");
-    if (image != group + "/" + relative) { return base; }
+    auto relative = std::format("variants/{}-{}{}", base->num_, key, image.ends_with(".webp") ? ".webp" : ".png");
+    if (image != "head/" + relative) { return base; }
     auto [it, inserted] = art().variants.try_emplace(image);
     auto& other = it->second;
     if (inserted)
     {
-        auto bytes = TextureManager::getInstance()->getTextureGroup(group)->getFileContent(relative);
+        auto bytes = TextureManager::getInstance()->getTextureGroup("head")->getFileContent(relative);
         if (bytes.empty()) { return base; }
         auto texture = Engine::getInstance()->loadImageFromMemory(bytes);
         if (!texture) { return base; }
-        if (pose && (pose->scale != scale || texture->w != pose->width || texture->h != pose->height
-            || std::abs(double(pose->x)) > 4096 || std::abs(double(pose->y)) > 4096))
-        {
-            SDL_DestroyTexture(texture);
-            return base;
-        }
         other.setTex(texture);
         other.group_info_ = base->group_info_;
         other.num_ = base->num_;
-        if (pose)
-        {
-            // Hit flashes need the same silhouette as the selected role.
-            other.tex_white = Engine::getInstance()->loadImageFromMemory(bytes, 1);
-            other.dx = (pose->x + 1) * scale;
-            other.dy = (pose->y + 1) * scale;
-            art().poses[&other] = { base->num_, other.w, other.h, scale, pose->feet, {}, image };
-        }
-        else
-        {
-            other.h = other.h * 160 / other.w;
-            other.w = 160;
-        }
+        other.h = other.h * 160 / other.w;
+        other.w = 160;
         LOG("Dragon variant {}\n", image);
     }
     return other.getTexture() ? &other : base;
@@ -137,42 +101,38 @@ TextureWarpper* portrait(int role, int head)
     auto row = data.heads.find(head);
     if (row == data.heads.end()) { return base; }
     auto file = row->second.portraits.find(key);
-    return file == row->second.portraits.end() ? base : variant(base, "head", key, file->second);
+    return file == row->second.portraits.end() ? base : portraitVariant(base, key, file->second);
 }
 
-void Art::loadPoses(const std::string& path)
+void loadFighterAnchors(const std::string& path)
 {
-    if (!loaded.insert(path).second) { return; }
-    auto tm = TextureManager::getInstance();
-    bool stance = path == "battle";
-    auto bytes = tm->getTextureGroup(path)->getFileContent(stance ? "index.json" : "anchors.json");
-    auto index = read<Index<Pose>>(bytes, path);
-    auto before = poses.size();
-    for (auto& pose : index.sprites)
-    {
-        if (pose.scale != scale || !pose.feet) { continue; }
-        auto texture = tm->getTexture(stance ? "battle/stances" : path, pose.id);
-        if (texture)
-        {
-            pose.file = (stance ? "battle/stances" : path) + "/" + std::to_string(pose.id) + texture->group_info_->ext_;
-            poses.emplace(texture, std::move(pose));
-        }
-    }
-    if (poses.size() != before) { LOG("Dragon foot anchors: {} in {}\n", poses.size() - before, path); }
-}
-
-TextureWarpper* fighter(TextureWarpper* numbered, int role, int head)
-{
-    if (!numbered || !enabled()) { return numbered; }
+    if (!enabled()) { return; }
     auto& data = art();
-    auto path = numbered->group_info_->path.ends_with("/stances") ? "battle" : std::format("fight/fight{:03}", head);
-    data.loadPoses(path);
-    auto row = data.poses.find(numbered);
-    if (row == data.poses.end() || row->second.fighters.empty()) { return numbered; }
-    auto key = GameUtil::getInstance()->getString("dragon_role_fighters", std::format("R{}", role), "");
-    auto choice = row->second.fighters.find(key);
-    if (choice == row->second.fighters.end()) { return numbered; }
-    return variant(numbered, path, key, choice->second.image, &choice->second);
+    if (!data.loaded.insert(path).second) { return; }
+    auto group = TextureManager::getInstance()->getTextureGroup(path);
+    auto index = read<Index<FighterAnchor>>(group->getFileContent("anchors.json"), path);
+    auto before = data.anchors.size();
+    for (auto& anchor : index.sprites)
+    {
+        if (anchor.id < 0 || anchor.id >= group->getTextureCount() || anchor.scale != scale
+            || anchor.width <= 0 || anchor.height <= 0 || !anchor.feet || anchor.feet->size() > 2) { continue; }
+        if (!std::ranges::all_of(*anchor.feet, [](const auto& p) { return std::abs(p[0]) <= 64 && std::abs(p[1]) <= 64; }))
+        {
+            continue;
+        }
+        auto texture = group->group_[anchor.id];
+        if (!texture->numbered) { continue; }
+        anchor.file = path + "/" + std::to_string(anchor.id) + group->info_.ext_;
+        data.anchors.emplace(texture, std::move(anchor));
+    }
+    if (data.anchors.size() != before) { LOG("Dragon foot anchors: {} in {}\n", data.anchors.size() - before, path); }
+}
+
+const FighterAnchor* fighterAnchor(const TextureWarpper* texture)
+{
+    const auto& anchors = art().anchors;
+    auto it = anchors.find(texture);
+    return it == anchors.end() ? nullptr : &it->second;
 }
 
 void Art::loadEffects()
@@ -200,31 +160,5 @@ void effect(TextureWarpper* texture, int x, int y, int alpha)
     auto it = data.effects.find(path.substr(path.find_last_of('/') + 1));
     if (it == data.effects.end() || texture->num_ < 0 || texture->num_ >= it->second.size()) { return; }
     MapEffects::effect(it->second[texture->num_], x, y, alpha);
-}
-
-static const Pose* poseFor(TextureWarpper* texture)
-{
-    const auto& poses = art().poses;
-    auto it = poses.find(texture);
-    if (it == poses.end()) { return nullptr; }
-    const auto& pose = it->second;
-    if (!pose.feet || pose.feet->size() > 2 || pose.width != texture->w || pose.height != texture->h) { return nullptr; }
-    for (auto [fx, fy] : *pose.feet)
-    {
-        if (!(std::abs(fx) <= 64 && std::abs(fy) <= 64)) { return nullptr; }
-    }
-    return &pose;
-}
-
-bool hasContactShadow(TextureWarpper* texture)
-{
-    auto pose = poseFor(texture);
-    return pose && MapEffects::canDrawFighter(*texture, pose->file);
-}
-
-bool drawFighter(TextureWarpper* texture, int x, int y, const TextureRenderInfo& info)
-{
-    const auto* pose = poseFor(texture);
-    return pose && MapEffects::fighter(*texture, pose->file, *pose->feet, x, y, info);
 }
 }

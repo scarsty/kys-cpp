@@ -139,7 +139,7 @@ void TextureGroup::init(const std::string& path, int load_from_path, int load_al
         bool mixed_image_formats = false;
         for (auto& f : files)
         {
-            // A zip can also contain nested groups (e.g. battle/stances/*.png).
+            // Nested images do not belong to this numbered group.
             if (f.find_first_of("/\\") != std::string::npos) { continue; }
             auto ext = strfunc::toLowerCase(filefunc::getFileExt(f));
             if (ext != "png" && ext != "webp")
@@ -302,7 +302,7 @@ std::optional<std::string> TextureManager::readArchive(const std::string& relati
     if (split == std::string::npos) { return std::nullopt; }
     // A fighter's group is fight/fightNNN. Masks and variants belong to
     // the group that contains their index. Never treat them as separate ZIPs.
-    if (relative.starts_with("fight/") || relative.starts_with("eft/eft") || relative.starts_with("battle/stances/"))
+    if (relative.starts_with("fight/") || relative.starts_with("eft/eft"))
     {
         auto nested = relative.find('/', split + 1);
         if (nested != std::string::npos)

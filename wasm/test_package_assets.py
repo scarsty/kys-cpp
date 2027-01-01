@@ -19,12 +19,12 @@ class PackageTest(unittest.TestCase):
                 "resource/smap/1.webp": b"a" * (TILE_LIMIT // 2),
                 "resource/mmap/1.webp": b"world",
                 "biomes/biome.json": b'{"scene":[{"id":1,"kind":4}]}',
-                "biomes/masks.png": b"mask",
-                "resource/fight/fight008/0.png": b"sprite",
+                "biomes/masks.webp": b"mask",
+                "resource/fight/fight008/0.webp": b"sprite",
                 "resource/fight/fight008/index.ka": b"\x01\x00\xff\xff",
                 "resource/fight/fight008/anchors.json": b"{}",
-                "resource/fight/fight008/variants/0-alt.png": b"alternate",
-                "resource/fight/fight009/0.png": b"other",
+                "resource/fight/fight008/fightframe.ka": bytes(10),
+                "resource/fight/fight009/0.webp": b"other",
                 "music/1.mp3": b"one",
                 "music/2.mp3": b"two",
                 "save/0.zip": b"initial",
@@ -52,7 +52,7 @@ class PackageTest(unittest.TestCase):
             self.assertNotEqual(bundles["resource/smap/1.webp"], bundles["resource/smap/10.webp"])
             group = "resource/fight/fight008/"
             self.assertEqual(len({bundles[k] for k in files if k.startswith(group)}), 1)
-            self.assertNotEqual(bundles[group + "0.png"], bundles["resource/fight/fight009/0.png"])
+            self.assertNotEqual(bundles[group + "0.webp"], bundles["resource/fight/fight009/0.webp"])
             self.assertNotEqual(bundles["music/1.mp3"], bundles["music/2.mp3"])
 
 

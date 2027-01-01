@@ -304,7 +304,8 @@ void BattleScene::drawPaperPresentation()
         {
             visible_face = forward >= 0 ? Towards_LeftUp : Towards_LeftDown;
         }
-        sprite.tex = fighterTexture(role, cal_paper_role_pic(role, visible_face), visible_face);
+        sprite.tex = TextureManager::getInstance()->getTexture(
+            std::format("fight/fight{:03}", role->HeadID), cal_paper_role_pic(role, visible_face));
         sprite.anchor = position;
         sprite.alpha = role->HP <= 0 ? dead_alpha_ : 255;
         if (battle_cursor_->isRunning() && acting_role_ && !acting_role_->isAuto())
@@ -603,6 +604,7 @@ void BattleScene::draw()
                 if (r)
                 {
                     auto offset = block_role_offsets_.find(r);
+                    std::string path = std::format("fight/fight{:03}", r->HeadID);
                     Color color = { 255, 255, 255, 255 };
                     uint8_t alpha = 255;
                     if (battle_cursor_->isRunning() && !acting_role_->isAuto())
@@ -624,9 +626,9 @@ void BattleScene::draw()
                         p.y += offset->second.y;
                     }
                     std::vector<float> brightness = alpha == 255 ? std::vector<float>{ 0.5f, 0, 0, 0 } : std::vector<float>{};
-                    auto fighter = fighterTexture(r, pic, r->FaceTowards);
+                    auto fighter = TextureManager::getInstance()->getTexture(path, pic);
                     TextureRenderInfo info{ color, alpha, 1, 1, 0, 0, {}, brightness };
-                    if (!enhanced || !SpriteMetadata::drawFighter(fighter, p.x, p.y, info))
+                    if (!enhanced || !MapEffects::drawFighter(fighter, p.x, p.y, info))
                     {
                         TextureManager::getInstance()->renderTexture(fighter, p.x, p.y, info);
                     }
@@ -1059,6 +1061,7 @@ void BattleScene::readFightFrame(Role* r)
     }
     std::string text_group = std::format("fight/fight{:03}", r->HeadID);
     auto group = TextureManager::getInstance()->getTextureGroup(text_group);
+    SpriteMetadata::loadFighterAnchors(text_group);
     std::string frame_txt = group->getFileContent("fightframe.txt");
     std::vector<int> frames;
     strfunc::findNumbers(frame_txt, &frames);
@@ -1078,26 +1081,6 @@ void BattleScene::readFightFrame(Role* r)
             }
         }
     }
-}
-
-TextureWarpper* BattleScene::fighterTexture(Role* role, int frame, int face)
-{
-    auto textures = TextureManager::getInstance();
-    auto fighter = textures->getTexture(std::format("fight/fight{:03}", role->HeadID), frame);
-    if (fighter)
-    {
-        fighter->load();
-        if (fighter->getTexture()) { return SpriteMetadata::fighter(fighter, role->ID, role->HeadID); }
-    }
-    // Non-combat NPCs may only have the four directional standing sprites.
-    int first = GameUtil::getInstance()->getInt("constant", "begin_battle_role_pic", 2553);
-    int stance = first + role->HeadID * 4 + face;
-    if (auto pose = textures->getTexture("battle/stances", stance))
-    {
-        pose->load();
-        if (pose->getTexture()) { return SpriteMetadata::fighter(pose, role->ID, role->HeadID); }
-    }
-    return textures->getTexture("smap", stance);
 }
 
 void BattleScene::sortRoles()

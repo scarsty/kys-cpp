@@ -11,7 +11,7 @@
 ```powershell
 git submodule update --init --recursive
 $deps = "$PWD\vcpkg_installed"
-vcpkg install --classic "--x-install-root=$deps" --triplet=x64-windows sdl3 'sdl3-mixer[fluidsynth,mpg123]' 'sdl3-image[png,webp]' sdl3-ttf sqlite3 libiconv asio picosha2 yaml-cpp libzip glaze
+vcpkg install --classic "--x-install-root=$deps" --triplet=x64-windows sdl3 'sdl3-mixer[fluidsynth,mpg123]' 'sdl3-image[png,webp]' sdl3-ttf sqlite3 libiconv asio picosha2 yaml-cpp glaze
 msbuild kys.sln /t:Build /p:Configuration=Release /p:Platform=x64 /p:VcpkgTriplet=x64-windows "/p:VcpkgInstalledDir=$deps/" "/p:VCPKG_LIB_PATH=$deps"
 python -m pip install 'Pillow>=9.1'
 python tools/install_dragon.py D:\games\kys-cpp-2x\game-dragon D:\packs\KYS-Dragon-HD.zip D:\games\kys-cpp-dragon-4x
@@ -27,7 +27,7 @@ D:\games\kys-cpp-dragon-4x\play-dragon.bat
 - 在 `config/kysmod.ini` 的 `[game]` 下设置 `tile_scale = 4`。一格为 144 × 72 像素。标准画布默认为 1920 × 1080，用 `render_width` 和 `render_height` 调整。带环境包时，大地图和场景分别使用 640 × 360 与 800 × 450 逻辑视野，随窗口比例扩展，切换环境时保持机位。头像和物品保留原图，在界面中按逻辑尺寸绘制。
 - 编号文件直接放在 `resource/smap`、`mmap`、`battle`、`item`、`head`、`fight/fightNNN` 和 `eft/eftNNN`。每组只用一种图片格式。引擎优先读取同名 ZIP，其次读取目录。打包时图片和索引要放在 ZIP 根部。不要同时提供旧的同名 ZIP 或 2× 的 `*-earth.zip`。
 - `index.txt` 使用 `编号: x, y`，`index.ka` 每项为两个小端有符号 16 位整数。偏移已经是物理像素。战斗动作表 `fightframe.txt` 使用 `动作编号, 每方向帧数`，也可以使用五个小端 16 位数的 `fightframe.ka`。两者都存在时优先读文本。
-- 战场地块使用 `battle`，只有整个图库缺失时才用 `smap`，单个空号保持空白。缺少战斗帧时按 `BEGIN_BATTLE_ROLE_PIC + 头像号 × 4 + 方向` 查 `battle/stances` 和 `smap`。缺少动作的角色只能显示站姿。安装器保留 4× 图片的原始字节，仅放大 2× 龙版独有的地图图块、战斗和特效。物品与头像直接补齐。
+- 战场地块使用 `battle`，只有整个图库缺失时才用 `smap`，单个空号保持空白。战斗待机沿用每个方向首个有效动作的第一帧。安装器只使用高清包中的战斗动作，缺图清单见 `resource/fight/MISSING.md`。仅放大 2× 龙版独有的地图图块和特效。物品与头像直接补齐。
 - 传统视角下的场景和战场按可见区域绘制。纸片战场将一张等距地面纹理直接投影到网格，4× 时最大为 9216 × 4608。显卡纹理上限较低时自动减半地面缓存尺寸，保留全图范围、人物和建筑原图以及 2× 版的相机视野。
 
 ## WebAssembly

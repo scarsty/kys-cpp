@@ -120,7 +120,8 @@ void BattleSceneAct::drawClassicPresentation()
             info.p.x += -2.5 + rand_.rand() * 5;
         }
         r->FaceTowards = realTowardsToFaceTowards(r->RealTowards);
-        info.texture = fighterTexture(r, calRolePic(r, r->ActType, r->ActFrame), r->FaceTowards);
+        info.texture = TextureManager::getInstance()->getTexture(
+            std::format("fight/fight{:03}", r->HeadID), calRolePic(r, r->ActType, r->ActFrame));
         if (r->Dead)
         {
             info.rot = r->FaceTowards >= 2 ? 90 : 270;
@@ -169,7 +170,7 @@ void BattleSceneAct::drawClassicPresentation()
         if (d.shadow)
         {
             auto tex = d.texture;
-            if (enhanced && !d.is_effect && !d.rot && SpriteMetadata::hasContactShadow(tex)) { continue; }
+            if (enhanced && !d.is_effect && !d.rot && MapEffects::hasContactShadow(tex)) { continue; }
             if (tex)
             {
                 double scalex = 1;
@@ -211,7 +212,7 @@ void BattleSceneAct::drawClassicPresentation()
             TextureRenderInfo info{ d.color, d.alpha, scaley, 1, double(d.rot), d.white, color_v, brightness_v };
             int x = d.p.x, y = d.p.y / 2 - d.p.z;
             if (d.is_effect) { SpriteMetadata::effect(d.texture, x, y, d.alpha); }
-            if (!enhanced || d.is_effect || !SpriteMetadata::drawFighter(d.texture, x, y, info))
+            if (!enhanced || d.is_effect || !MapEffects::drawFighter(d.texture, x, y, info))
             {
                 TextureManager::getInstance()->renderTexture(d.texture, x, y, info);
             }
@@ -579,7 +580,8 @@ void BattleSceneAct::drawPaperPresentation()
         {
             r->FaceTowards = realTowardsToCameraFaceTowards(r->RealTowards, view_dir, paper_right, r->FaceTowards);
         }
-        sprite.tex = fighterTexture(r, calRolePic(r, r->ActType, r->ActFrame), r->FaceTowards);
+        sprite.tex = TextureManager::getInstance()->getTexture(
+            std::format("fight/fight{:03}", r->HeadID), calRolePic(r, r->ActType, r->ActFrame));
         sprite.anchor = to_paper_anchor(r->Pos);
         sprite.alpha = r->Attention ? 255 - r->Attention * 4 : 255;
         sprite.turn = r->Dead ? 0 : 1;
