@@ -1,4 +1,4 @@
-# 龙版 4× 环境与角色标注
+# 4× 环境与角色标注
 
 配套游戏包解压后即可使用。为现有 [4× 游戏](Dragon-4x.md) 添加环境效果时，将 `biomes/` 放在与 `resource/` 同一层的游戏目录，保留 `biomes/biome.json` 及其引用的图集。在 `config/kysmod.ini` 的 `[game]` 中设置 `tile_scale = 4` 和 `dragon_art = 1`。只使用标准编号图时，无需开启 `dragon_art`。
 

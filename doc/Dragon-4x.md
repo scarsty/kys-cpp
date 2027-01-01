@@ -1,12 +1,16 @@
 # 4× 编号图库
 
+注意：之所以采用苍龙逐日MOD进行高清化，是因为原版缺人物太多，而此MOD的人物比较全，方便MOD作者取用。
+
+此MOD一般使用 `dragon`，或者 `We are dragons` 作为标记。
+
 桌面版和网页版读取同一个游戏目录。使用已配好的 4× 游戏包时，解压到新目录，直接指定其中的 `game-dragon` 启动。美术包只含图片和标注，需要配套的地图、剧情和初始存档。
 
 ```powershell
 ./x64/Release/kys.exe D:\games\kys-cpp-dragon-4x\game-dragon
 ```
 
-![龙版小村开场](../pic/dragon-4x.png)
+![苍龙逐日版小村开场](../pic/dragon-4x.png)
 
 带有地貌和角色标注的游戏包可开启[环境效果](Dragon-biomes.md)。Dragon 高清包使用地图数据驱动的编号图运行时拼合，不需要主地图或场景的整图地面资源。普通编号图库按下列步骤配置即可。
 
