@@ -7,6 +7,7 @@
 #include <cmath>
 #include <format>
 #include <map>
+#include <optional>
 #include <set>
 #include <unordered_map>
 
@@ -17,6 +18,11 @@ struct Head
 {
     int id = -1;
     std::map<std::string, std::string> portraits;
+};
+struct FighterAnchor
+{
+    int id = -1, width = 0, height = 0, scale = 4;
+    std::optional<FootContacts> feet;
 };
 using Accent = kys::map_effects::EffectAccent;
 struct EffectFrame { int id = -1; Accent accent; };
@@ -115,24 +121,29 @@ void loadFighterAnchors(const std::string& path)
     for (auto& anchor : index.sprites)
     {
         if (anchor.id < 0 || anchor.id >= group->getTextureCount() || anchor.scale != scale
-            || anchor.width <= 0 || anchor.height <= 0 || !anchor.feet || anchor.feet->size() > 2) { continue; }
+            || !anchor.feet || anchor.feet->size() > 2) { continue; }
         if (!std::ranges::all_of(*anchor.feet, [](const auto& p) { return std::abs(p[0]) <= 64 && std::abs(p[1]) <= 64; }))
         {
             continue;
         }
         auto texture = group->group_[anchor.id];
         if (!texture->numbered) { continue; }
-        anchor.file = path + "/" + std::to_string(anchor.id) + group->info_.ext_;
         data.anchors.emplace(texture, std::move(anchor));
     }
     if (data.anchors.size() != before) { LOG("Dragon foot anchors: {} in {}\n", data.anchors.size() - before, path); }
 }
 
-const FighterAnchor* fighterAnchor(const TextureWarpper* texture)
+const FootContacts* fighterFeet(const TextureWarpper& texture, const kys::map_effects::HdSample& sample)
 {
     const auto& anchors = art().anchors;
-    auto it = anchors.find(texture);
-    return it == anchors.end() ? nullptr : &it->second;
+    auto it = anchors.find(&texture);
+    if (it == anchors.end() || !sample.image) { return nullptr; }
+    const auto& anchor = it->second;
+    // A different crop invalidates the contacts alone. The frame still has depth.
+    const int divisor = scale / sample.scale;
+    if ((anchor.width || anchor.height) && (anchor.width != sample.source.w * divisor
+        || anchor.height != sample.source.h * divisor)) { return nullptr; }
+    return &*anchor.feet;
 }
 
 void Art::loadEffects()

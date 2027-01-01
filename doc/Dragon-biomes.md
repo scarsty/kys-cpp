@@ -32,7 +32,7 @@
 2. 把 `biomes/` 放在游戏根目录，按**图库和图号**绑定材质。同一编号在不同图库可以是不同的图。数组位置、文件摘要及可选的 `source` 均不决定绑定。
 3. 用相同键合并 `surfaces.json` 和 `interiors.json`。混合遮罩 `mask` 的尺寸等于实际图片尺寸，`relief`、`pane` 和接地线使用一半尺寸。建议先验证 `smap/154.webp` 的水纹与 `smap/494.webp` 的静止石块，再检查小村的墙面灯光和室内遮雨。
 4. 完整包的 `resource/pack.json` 和各图库 `index.json` 提供尺寸、变体、遮罩和山体覆盖范围等可选信息。只有标准偏移和编号图片时，引擎会读取所用图号的尺寸。完整索引可减少首次进入地图时的解码，并保留原始 MMAP 对地面的覆盖信息。修改裁切或尺寸时要同步更新索引和遮罩。可移除过时的索引以回到自动测量。
-5. 战斗分帧的接地点标注在 `resource/fight/fightNNN/anchors.json`。`feet` 给出相对定位点的逻辑坐标，可标单脚或双脚。空数组表示腾空。没有标注时仍可按标准偏移绘图。共享头像的角色可以用 `[dragon_role_portraits]` 的 `R111 = you-ju` 选择变体，其他 MOD 应按自己的角色表修改。招式光晕按 `resource/eft/index.json` 的 `clips` 起点加局部帧号查询。
+5. 战斗分帧的接地点标注在 `resource/fight/fightNNN/anchors.json`。`feet` 给出相对定位点的逻辑坐标，可标单脚或双脚。空数组表示腾空。每帧只需 `id`，有接地点时补 `feet`。接地点用于投影、倒影和局部光照取样。没有标注时仍按标准偏移绘图并保留前景墙体遮挡。共享头像的角色可以用 `[dragon_role_portraits]` 的 `R111 = you-ju` 选择变体，其他 MOD 应按自己的角色表修改。招式光晕按 `resource/eft/index.json` 的 `clips` 起点加局部帧号查询。
 
 | 编号图，路径相对于 `resource/` | `biomes/biome.json` 的绑定 |
 | --- | --- |
@@ -72,7 +72,7 @@ node wasm/test_dragon_showcase.cjs build/web/site build/compare-web
 
 桌面、Android 和网页构建都链接 [kys-map-effects](https://github.com/fyt000/kys-map-effects) 的同一提交。在仓库根目录运行 `git submodule update --init --recursive` 即可取得指定版本。CMake 目标和 C++ 命名空间均为 `kys::map_effects`，入口为 `#include <kys/map_effects.hpp>`。
 
-- [MapEffects.cpp](../src/MapEffects.cpp) 从 KYS-CPP 读取地图、图库、偏移和设置。KYS-CPP 的坐标为列、行，传入 `Camera` 时交换顺序。每轴用 `round(offset / 4) - 1` 将标准偏移转换成逻辑像素。用 `numberedTile(MapKind::World, id)` 查询大地图可选标注，场景和战场分别用 `Scene` 和 `Battle`。
+- [MapEffects.cpp](../src/MapEffects.cpp) 从 KYS-CPP 读取地图、图库、偏移和设置。KYS-CPP 的坐标为列、行，传入 `Camera` 时交换顺序。地图和战斗帧每轴用 `round(offset / 4) - 1` 将标准偏移转换成逻辑像素，恰好一半时向远离零的方向取整。用 `numberedTile(MapKind::World, id)` 查询大地图可选标注，场景和战场分别用 `Scene` 和 `Battle`。
 - [SpriteMetadata.cpp](../src/SpriteMetadata.cpp) 处理头像变体、战斗分帧接地点和招式标注。[MapCapture.cpp](../src/MapCapture.cpp) 与 [MapShowcase.cpp](../src/MapShowcase.cpp) 调用游戏内同一绘制入口。
 - 共享库负责地貌、房间、光照、天气和 SDL 合成。游戏保留剧情、事件、交互和存档。收到 `DrawResult::Fallback` 时用原绘制路径。捕获 `kys::map_effects::Error` 时记录 `code()` 和诊断信息，停用本次运行中的环境效果，编号图仍可用。
 

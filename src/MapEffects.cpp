@@ -47,6 +47,11 @@ fx::ArtworkIO artworkIO()
     return io;
 }
 
+int logicalOffset(int offset)
+{
+    return int(std::lround(double(offset) / scale)) - 1;
+}
+
 struct Preferences
 {
     int light, weather;
@@ -93,8 +98,8 @@ struct Bank
             auto texture = group->group_[id];
             if (!texture || (!texture->numbered && !texture->numbered_frames)) { continue; }
             const auto* meta = art.numberedTile(kind, id);
-            const int x = int(std::lround(double(texture->dx) / scale)) - 1;
-            const int y = int(std::lround(double(texture->dy) / scale)) - 1;
+            const int x = logicalOffset(texture->dx);
+            const int y = logicalOffset(texture->dy);
             auto path = prefix + std::to_string(id);
             if (meta && !texture->numbered_frames && meta->scale == scale && meta->x == x && meta->y == y
                 && meta->image == path + ext)
@@ -221,17 +226,16 @@ struct View
         return density;
     }
 
-    fx::HdSample sample(const TextureWarpper& texture, const SpriteMetadata::FighterAnchor& anchor)
+    fx::HdSample fighter(const TextureWarpper& texture)
     {
+        const auto& group = *texture.group_info_;
+        auto folder = std::string_view(group.path).substr(group.path.find_last_of('/') + 1);
         fx::HdRecord record;
         record.scale = scale;
-        record.x = texture.dx / scale - 1;
-        record.y = texture.dy / scale - 1;
-        // The library verifies these dimensions when decoding. Only the
-        // classic path needs an additional native SDL texture.
-        record.width = anchor.width;
-        record.height = anchor.height;
-        record.image = (art.hasBase() ? "" : GameUtil::PATH() + "resource/") + anchor.file;
+        record.x = logicalOffset(texture.dx);
+        record.y = logicalOffset(texture.dy);
+        record.image = std::format("fight/{}/{}{}", folder, texture.num_, group.ext_);
+        if (!art.hasBase()) { record.image = GameUtil::PATH() + "resource/" + record.image; }
         return art.sample(record);
     }
 
@@ -433,25 +437,26 @@ bool battle(MapSquareInt& ground, MapSquareInt& buildings, int x, int y, std::op
 bool hasContactShadow(const TextureWarpper* texture)
 {
     if (!renderer || renderer->layout != -2 || !renderer->scroll.hasBattleDepth()) { return false; }
-    auto anchor = SpriteMetadata::fighterAnchor(texture);
-    return anchor && render([&](View& view) { return view.sample(*texture, *anchor).image != nullptr; });
+    if (!texture || !texture->numbered) { return false; }
+    return render([&](View& view) { return SpriteMetadata::fighterFeet(*texture, view.fighter(*texture)) != nullptr; });
 }
 
 bool drawFighter(const TextureWarpper* texture, int x, int y, const TextureRenderInfo& info)
 {
-    if (!renderer || renderer->layout != -2 || info.angle != 0) { return false; }
-    auto anchor = SpriteMetadata::fighterAnchor(texture);
-    if (!anchor) { return false; }
+    if (!renderer || renderer->layout != -2 || info.angle != 0 || !texture || !texture->numbered) { return false; }
     return render([&](View& view)
     {
         auto actor = view.actor(x, y);
         if (!actor.blocks) { return false; }
-        actor.hd = view.sample(*texture, *anchor);
+        actor.hd = view.fighter(*texture);
         if (!actor.hd.image) { return false; }
         actor.alpha = 75;
         actor.mixAlpha = info.white * 100 / 255;
         actor.mixColor = 0xffffffff;
-        view.scroll.addBattleFighter(actor, *anchor->feet);
+        if (auto feet = SpriteMetadata::fighterFeet(*texture, actor.hd))
+        {
+            view.scroll.addBattleFighter(actor, *feet);
+        }
         view.target.drawFighter(actor, info.c, info.alpha);
         return true;
     });

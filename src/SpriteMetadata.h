@@ -2,23 +2,18 @@
 
 #include "TextureManager.h"
 #include <array>
-#include <optional>
 #include <string>
 #include <vector>
+
+namespace kys::map_effects { struct HdSample; }
 
 namespace SpriteMetadata
 {
 bool enabled();
 TextureWarpper* portrait(int role, int head);
 
-struct FighterAnchor
-{
-    int id = -1, width = 0, height = 0, scale = 0;
-    std::optional<std::vector<std::array<float, 2>>> feet;
-    std::string file;
-};
-
+using FootContacts = std::vector<std::array<float, 2>>;
 void loadFighterAnchors(const std::string& path);
-const FighterAnchor* fighterAnchor(const TextureWarpper* texture);
+const FootContacts* fighterFeet(const TextureWarpper& texture, const kys::map_effects::HdSample& sample);
 void effect(TextureWarpper* texture, int x, int y, int alpha);
 }
