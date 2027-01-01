@@ -249,7 +249,7 @@ int BattleSceneAct::calRolePic(Role* r, int style, int frame)
 {
     // Action modes hold the penultimate pose while the attack resolves.
     if (style < 0 || style >= 5) { return BattleScene::calRolePic(r, -1, 0); }
-    if (r->FightFrame[style] <= 0)
+    if (r->FightFrame[style] <= 0 && TILE_W < 4 * TILE_W_0)
     {
         for (int i = 0; i < 5; ++i)
         {
