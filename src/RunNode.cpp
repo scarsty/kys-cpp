@@ -63,6 +63,7 @@ void RunNode::notifyWindowResized()
 
 void RunNode::drawAll()
 {
+    draw_ticks_ = SDL_GetTicks();
     //从最后一个独占屏幕的场景开始画
     int begin_base = 0;
     for (int i = 0; i < root_.size(); i++)    //记录最后一个全屏的层

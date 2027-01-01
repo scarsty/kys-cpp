@@ -15,6 +15,7 @@ struct GroupInfo
     std::string path;
     std::string ext_ = ".png";
     int ui_width = 0;
+    bool timed_map = false;
 };
 
 struct TextureWarpper
@@ -31,7 +32,7 @@ struct TextureWarpper
     bool numbered = false; // An actual file, as opposed to a hole in the index.
     int numbered_frames = 0; // Contiguous 0_0, 0_1, ... when 0 itself is absent.
     int count = 1;
-    int prev_show;
+    int prev_show = -1;
     void setTex(Texture* t);
     Texture* getTexture(int i = 0) { return tex[i]; }
 
