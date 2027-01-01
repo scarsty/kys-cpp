@@ -2180,6 +2180,20 @@ void BattleScene::moveAnimation(Role* r, int x, int y)
     select_layer_.setAll(-1);
 }
 
+// 4× 图库可能由不同角色共用，空槽只保留当前朝向的待机首帧。
+static int attackStyle(const Role* role, int style, bool expedition33)
+{
+    const bool valid = style >= 0 && style < 5;
+    if (valid && role->FightFrame[style] > 0) { return style; }
+    if (Scene::TILE_W >= 4 * Scene::TILE_W_0) { return -1; }
+    if (valid && !expedition33) { return style; }
+    for (int i = 0; i < 5; ++i)
+    {
+        if (role->FightFrame[i] > 0) { return i; }
+    }
+    return -1;
+}
+
 //使用武学动画
 bool BattleScene::useMagicAnimation(Role* r, Magic* m, const std::vector<Role*>* block_roles, const std::vector<BlockCounterInfo>* counters, bool* timing_success)
 {
@@ -2208,18 +2222,8 @@ bool BattleScene::actionAnimation(Role* r, int style, int effect_id, int shake /
         //自动的情況下面向一个敌人，否则看着很奇怪
         setFaceTowardsNearest(r, true);
     }
-    if (style < 0 || style >= 5 || (expedition33_ && r->FightFrame[style] <= 0))
-    {
-        for (int i = 0; i < 5; i++)
-        {
-            if (r->FightFrame[i] > 0)
-            {
-                style = i;
-                break;
-            }
-        }
-    }
-    auto frame_count = style >= 0 && style < 5 ? r->FightFrame[style] : 0;
+    style = attackStyle(r, style, expedition33_);
+    int frame_count = style >= 0 ? r->FightFrame[style] : 0;
     r->ActType = style;
     //Audio::getInstance()->playASound(style);
 
@@ -2264,7 +2268,7 @@ bool BattleScene::actionAnimation(Role* r, int style, int effect_id, int shake /
         r->ActFrame++;
         if (r->ActFrame >= frame_count)
         {
-            r->ActFrame = frame_count - 1;
+            r->ActFrame = (std::max)(0, frame_count - 1);
         }
         // 如果有特效动画，抬手1帧后运行
         if (r->ActFrame == 1)
@@ -2588,30 +2592,29 @@ void BattleScene::blockAnimation(Role* attacker, const std::vector<Role*>& roles
     }
     tex->load();
     Audio::getInstance()->playASound(10);
+    for (auto r : valid_roles)
+    {
+        int style = -1;
+        if (TILE_W >= 4 * TILE_W_0)
+        {
+            for (const auto& counter : counters)
+            {
+                if (counter.role == r && counter.magic)
+                {
+                    style = counter.magic->MagicType;
+                    break;
+                }
+            }
+        }
+        r->ActType = attackStyle(r, style, true);
+        r->FaceTowards = calTowards(r->X(), r->Y(), attacker->X(), attacker->Y());
+    }
     int total_frames = 16;
     for (int frame = 0; frame < total_frames; frame++)
     {
         for (auto r : valid_roles)
         {
-            int act_type = -1;
-            for (int i = 0; i < 5; i++)
-            {
-                if (r->FightFrame[i] > 0)
-                {
-                    act_type = i;
-                    break;
-                }
-            }
-            r->ActType = act_type;
-            if (act_type >= 0)
-            {
-                r->ActFrame = frame % r->FightFrame[act_type];
-            }
-            else
-            {
-                r->ActFrame = 0;
-            }
-            r->FaceTowards = calTowards(r->X(), r->Y(), attacker->X(), attacker->Y());
+            r->ActFrame = r->ActType < 0 ? 0 : frame % r->FightFrame[r->ActType];
         }
         block_light_overlay_ = { valid_roles, frame, total_frames };
         drawAndPresent(1);
@@ -2750,19 +2753,7 @@ void BattleScene::attackTimingSuccessAnimation(Role* attacker, Magic* magic, con
         }
     } offset_guard{ this };
 
-    int act_type = magic->MagicType;
-    if (act_type < 0 || act_type >= 5 || attacker->FightFrame[act_type] <= 0)
-    {
-        act_type = -1;
-        for (int i = 0; i < 5; i++)
-        {
-            if (attacker->FightFrame[i] > 0)
-            {
-                act_type = i;
-                break;
-            }
-        }
-    }
+    int act_type = attackStyle(attacker, magic->MagicType, true);
     attacker->ActType = act_type;
     if (!valid_roles.empty())
     {
