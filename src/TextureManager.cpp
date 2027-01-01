@@ -34,6 +34,7 @@ void TextureWarpper::load()
         }
         else
         {
+            count = 0;
             for (int i = 0; i < TextureWarpper::SUB_TEXTURE_COUNT; i++)
             {
                 if (group_info_->zip.opened())
@@ -44,11 +45,8 @@ void TextureWarpper::load()
                 {
                     tex[i] = Engine::getInstance()->loadImage(group_info_->path + "/" + std::to_string(num_) + "_" + std::to_string(i) + group_info_->ext_);
                 }
-                if (tex[i] == nullptr)
-                {
-                    count = i;
-                    break;
-                }
+                if (!tex[i]) { break; }
+                ++count;
             }
         }
         if (!tex[0]) { return; }
@@ -113,6 +111,7 @@ void TextureGroup::init(const std::string& path, int load_from_path, int load_al
         info_.path = path;
         if (GameUtil::getInstance()->getInt("game", "tile_scale", 1) >= 4)
         {
+            info_.timed_map = path.ends_with("/smap") || path.ends_with("/mmap");
             if (path.ends_with("/item")) { info_.ui_width = 80; }
             if (path.ends_with("/head")) { info_.ui_width = 160; }
         }
@@ -325,7 +324,12 @@ void TextureManager::renderTexture(TextureWarpper* tex, int x, int y, const Rend
         rh = int(tex->h * info.zoom_y);
     }
     size_t i = 0;
-    if (tex->count > 1)
+    if (tex->count > 1 && tex->group_info_->timed_map)
+    {
+        // 同一帧的同号地块共用一张图，避免水面随刷新率或绘制顺序跳动。
+        i = RunNode::getDrawTicks() / 100 % tex->count;
+    }
+    else if (tex->count > 1)
     {
         int now = RunNode::getShowTimes();
         //此处同时模拟随机的水面和大场景的瀑布

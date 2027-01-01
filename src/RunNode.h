@@ -13,6 +13,7 @@ class RunNode : public std::enable_shared_from_this<RunNode>
 private:
     static std::vector<std::shared_ptr<RunNode>> root_;    //所有需要绘制的内容都存储在这个静态向量中
     static double global_prev_present_ticks_;
+    static inline uint64_t draw_ticks_ = 0;
     static double refresh_interval_;
 
 private:
@@ -59,6 +60,7 @@ public:
     static double getRefreshInterval() { return refresh_interval_; }
 
     static int getShowTimes() { return global_prev_present_ticks_ / refresh_interval_; }
+    static uint64_t getDrawTicks() { return draw_ticks_; }
 
     static void setRenderMessage(int m) { render_message_ = m; }
 
