@@ -577,10 +577,10 @@ void RunNode::checkSelfState(EngineEvent& e)
 
 void RunNode::present()
 {
-    auto t = Engine::getTicks() - global_prev_present_ticks_;
     auto e = Engine::getInstance();
     if (render_message_)
     {
+        const auto t = Engine::getTicks() - global_prev_present_ticks_;
         int w = e->getPresentWidth();
         int h = e->getPresentHeight();
         Font::getInstance()->draw(std::format("Render one frame in {:.3f} ms", t), 20, w - 300, h - 60);
@@ -597,9 +597,16 @@ void RunNode::present()
 #ifdef __EMSCRIPTEN__
     EM_ASM(Module['gamePresented']());
 #endif
+    // 合成和提交也计入帧耗时。按原定时刻推进，避免每次唤醒的误差累积。
+    const double now = Engine::getTicks();
+    const double deadline = global_prev_present_ticks_ + refresh_interval_;
+#ifdef __EMSCRIPTEN__
     // Yield to the browser after presenting, including when a frame runs late.
-    Engine::delay(std::min(refresh_interval_, refresh_interval_ - t));
-    global_prev_present_ticks_ = Engine::getTicks();
+    Engine::delay(deadline - now);
+#else
+    if (deadline > now) { SDL_DelayNS(static_cast<Uint64>((deadline - now) * SDL_NS_PER_MS)); }
+#endif
+    global_prev_present_ticks_ = std::max(now, deadline);
 }
 
 //运行本节点，参数为是否在root中运行，为真则参与绘制，为假则不会被画出

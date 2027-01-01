@@ -111,6 +111,7 @@ int Engine::init(void* handle /*= nullptr*/, int handle_type /*= 0*/, int maximi
         return 0;
     }
     inited_ = true;
+    hd_tiles_ = GameUtil::getInstance()->getInt("game", "tile_scale", 1) == 4;
     texture_top_left_highlight_enabled_ = GameUtil::getInstance()->getInt("game", "texture_top_left_highlight", 1) != 0;
 
 #ifdef __EMSCRIPTEN__
@@ -196,6 +197,8 @@ int Engine::init(void* handle /*= nullptr*/, int handle_type /*= 0*/, int maximi
             }
         }
 #ifdef _WIN32
+        // 4× 地图频繁更新局部纹理，优先使用 D3D11，配置指定的驱动仍排在前面。
+        if (hd_tiles_) { add_renderer_candidate("direct3d11"); }
         add_renderer_candidate("direct3d12");
         add_renderer_candidate("direct3d");
 #else
