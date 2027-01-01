@@ -7,6 +7,7 @@
 #include "Fade.h"
 #include "Font.h"
 #include "MainScene.h"
+#include "MapEffects.h"
 #include "ParticleExample.h"
 #include "PotConv.h"
 #include "Random.h"
@@ -21,6 +22,7 @@ SubScene::SubScene()
 {
     full_window_ = 1;
     COORD_COUNT = SUBMAP_COORD_COUNT;
+    if (MapEffects::available()) { travel_width_ = 800; }
     // 内景不画云。
     //cloud_group_ = std::make_shared<CloudGroup>();
     //cloud_group_->init(2, COORD_COUNT * TILE_W * 2, COORD_COUNT * TILE_H * 2);
@@ -31,6 +33,15 @@ SubScene::SubScene(int id) :
     SubScene()
 {
     setID(id);
+}
+
+// A read-only preview has no running campaign, entrance music or scripts.
+SubScene::SubScene(int id, SubMapInfo& preview) : SubScene()
+{
+    submap_id_ = id;
+    submap_info_ = &preview;
+    prepareGroundBorder();
+    exit_music_ = 0;
 }
 
 SubScene::~SubScene()
@@ -101,6 +112,26 @@ void SubScene::prepareGroundBorder()
 
 void SubScene::draw()
 {
+    map_effects_drawn_ = false;
+    if (MapEffects::enabled() && !isOutLine(man_x_, man_y_))
+    {
+        Engine::getInstance()->setRenderMainTexture();
+        man_pic_ = force_man_pic_ == -1 ? calManPic() : force_man_pic_;
+        double rise = submap_info_->BuildingHeight(man_x_, man_y_);
+        if (walking_) { rise += (submap_info_->BuildingHeight(walk_to_.x, walk_to_.y) - rise) * walk_progress_; }
+        map_effects_drawn_ = MapEffects::scene(*submap_info_, submap_id_,
+            { view_x_, view_y_, man_pic_ > 0 ? man_pic_ : -1, walking_ ? getWalkOffset() : Point{} },
+            man_x_, man_y_, int(std::lround(rise)));
+    }
+    Weather::getInstance()->setRenderedByMap(map_effects_drawn_);
+    if (map_effects_drawn_)
+    {
+        if (!isOutLine(cursor_x_, cursor_y_))
+        {
+            drawTravelCursor(view_x_, view_y_, submap_info_->BuildingHeight(cursor_x_, cursor_y_));
+        }
+        return;
+    }
     Color ambient_color{ 255, 255, 255, 255 };
     //int k = 0;
     struct DrawInfo
@@ -111,7 +142,7 @@ void SubScene::draw()
 
     //std::map<int, DrawInfo> map;
 
-    Engine::getInstance()->setRenderTarget("scene");
+    beginClassicMap();
     Engine::getInstance()->fillColor({ 0, 0, 0, 255 }, 0, 0, render_center_x_ * 2, render_center_y_ * 2);
 
     int cull_x = view_x_, cull_y = view_y_;

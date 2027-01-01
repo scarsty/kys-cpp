@@ -2,6 +2,7 @@
 #include "Engine.h"
 #include "ZipFile2.h"
 #include <map>
+#include <optional>
 #include <vector>
 
 //图片纹理类，用字串和编号来索引
@@ -28,6 +29,8 @@ struct TextureWarpper
     Texture* tex_white = nullptr;
     int w = 0, h = 0, dx = 0, dy = 0;
     bool loaded = false;
+    bool numbered = false; // An actual file, as opposed to a hole in the index.
+    int numbered_frames = 0; // Contiguous 0_0, 0_1, ... when 0 itself is absent.
     int count = 1;
     int prev_show = -1;
     void setTex(Texture* t);
@@ -98,6 +101,8 @@ public:
     }
 
     TextureWarpper* getTexture(const std::string& path, int num);
+    // Return nullopt for a loose file. An open group ZIP owns its missing entries too.
+    std::optional<std::string> readArchive(const std::string& relative);
     int getTextureGroupCount(const std::string& path);
     TextureGroup* getTextureGroup(const std::string& path);
     void setLoadFromPath(int l) { load_from_path_ = l; }

@@ -1,6 +1,7 @@
 ﻿#include "MainScene.h"
 #include "Console.h"
 #include "DayNightSystem.h"
+#include "MapEffects.h"
 #include "Fade.h"
 #include "Font.h"
 #include "GameUtil.h"
@@ -20,6 +21,7 @@ MainScene::MainScene()
 {
     full_window_ = 1;
     COORD_COUNT = MAINMAP_COORD_COUNT;
+    if (MapEffects::available()) { travel_width_ = 640; }
 
     if (!data_readed_)
     {
@@ -39,6 +41,7 @@ MainScene::MainScene()
         GrpIdxFile::readFile(GameUtil::PATH() + "resource/buildx.002", &build_x_layer_.data(0), length);
         GrpIdxFile::readFile(GameUtil::PATH() + "resource/buildy.002", &build_y_layer_.data(0), length);
 
+        MapEffects::setWorld(earth_layer1, surface_layer1, building_layer1, build_x_layer_, build_y_layer_);
         divide2(earth_layer1, earth_layer_);
         divide2(surface_layer1, surface_layer_);
         divide2(building_layer1, building_layer_);
@@ -104,8 +107,26 @@ void MainScene::divide2(MapSquareInt& m1, MapSquare<Object>& m)
 
 void MainScene::draw()
 {
+    if (isWater(man_x_, man_y_))
+    {
+        man_pic_ = SHIP_PIC_0 + towards_ * SHIP_PIC_COUNT + step_;
+    }
+    else if (rest_time_ >= BEGIN_REST_TIME)
+    {
+        man_pic_ = REST_PIC_0 + towards_ * REST_PIC_COUNT + (rest_time_ - BEGIN_REST_TIME) / REST_INTERVAL % REST_PIC_COUNT;
+    }
+    else { man_pic_ = MAN_PIC_0 + towards_ * MAN_PIC_COUNT + step_; }
+    Engine::getInstance()->setRenderMainTexture();
+    map_effects_drawn_ = MapEffects::world({ man_x_, man_y_, man_pic_, walking_ ? getWalkOffset() : Point{} });
+    cloud_group_->setVisible(!map_effects_drawn_);
+    Weather::getInstance()->setRenderedByMap(map_effects_drawn_);
+    if (map_effects_drawn_)
+    {
+        drawTravelCursor(man_x_, man_y_, 0);
+        return;
+    }
     Color ambient_color{ 255, 255, 255, 255 };
-    Engine::getInstance()->setRenderTarget("scene");
+    beginClassicMap();
 
     struct DrawInfo
     {
@@ -122,7 +143,7 @@ void MainScene::draw()
     Engine::getInstance()->fillColor({ 0, 0, 0, 255 }, 0, 0, -1, -1);
 
     //新的画地面方法
-    bool baked_ground = TextureManager::getInstance()->getTextureGroupCount("mmap-earth") > 0;
+    bool baked_ground = !travel_width_ && TextureManager::getInstance()->getTextureGroupCount("mmap-earth") > 0;
     if (baked_ground)
     {
         const int earth_size = TILE_W * 480 * 2;
@@ -205,18 +226,6 @@ void MainScene::draw()
                 }
                 if (ix == man_x_ && iy == man_y_)
                 {
-                    if (isWater(man_x_, man_y_))
-                    {
-                        man_pic_ = SHIP_PIC_0 + Scene::towards_ * SHIP_PIC_COUNT + step_;
-                    }
-                    else
-                    {
-                        man_pic_ = MAN_PIC_0 + Scene::towards_ * MAN_PIC_COUNT + step_;    //每个方向的第一张是静止图
-                        if (rest_time_ >= BEGIN_REST_TIME)
-                        {
-                            man_pic_ = REST_PIC_0 + Scene::towards_ * REST_PIC_COUNT + (rest_time_ - BEGIN_REST_TIME) / REST_INTERVAL % REST_PIC_COUNT;
-                        }
-                    }
                     double visual_x = ix + (walking_ ? (walk_to_.x - ix) * walk_progress_ : 0);
                     double visual_y = iy + (walking_ ? (walk_to_.y - iy) * walk_progress_ : 0);
                     int c = int(std::lround(2 * (1024 * (visual_x + visual_y) + visual_x)));

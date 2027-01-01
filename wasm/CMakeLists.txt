@@ -14,6 +14,9 @@ list(PREPEND CMAKE_FIND_ROOT_PATH "${WASM_DEPS_DIR}")
 list(PREPEND CMAKE_PREFIX_PATH "${WASM_DEPS_DIR}")
 find_package(SndFile CONFIG REQUIRED)
 
+add_subdirectory(../kys-map-effects kys-map-effects)
+target_include_directories(kys_map_effects PRIVATE "${WASM_DEPS_DIR}/include")
+
 file(GLOB sources CONFIGURE_DEPENDS ../src/*.cpp)
 add_executable(kys ${sources}
     ../cifa/Cifa.cpp ../mlcc/strfunc.cpp ../mlcc/filefunc.cpp ../mlcc/PotConv.cpp
@@ -22,7 +25,7 @@ target_compile_features(kys PRIVATE cxx_std_23)
 target_compile_options(kys PRIVATE -fexceptions -Werror=unused-result)
 target_include_directories(kys PRIVATE ../src ../cifa ../mlcc ../others "${WASM_DEPS_DIR}/include")
 target_link_directories(kys PRIVATE "${WASM_DEPS_DIR}/lib")
-target_link_libraries(kys PRIVATE SDL3_mixer fluidsynth SndFile::sndfile SDL3_image
+target_link_libraries(kys PRIVATE kys::map_effects SDL3_mixer fluidsynth SndFile::sndfile SDL3_image
     webpdemux webpmux webp sharpyuv SDL3_ttf freetype plutosvg plutovg png
     brotlidec brotlicommon bz2 yaml-cpp sqlite3 SDL3 z)
 

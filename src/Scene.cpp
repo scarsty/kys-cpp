@@ -1,5 +1,6 @@
 ﻿#include "Scene.h"
 #include "DayNightSystem.h"
+#include "MapEffects.h"
 #include "GameUtil.h"
 #include "TextureManager.h"
 #include <algorithm>
@@ -64,17 +65,49 @@ std::vector<Color> Scene::wallLanternColors(int number, int x, int y, Point posi
     return colors;
 }
 
+void Scene::beginClassicMap()
+{
+    auto engine = Engine::getInstance();
+    if (travel_width_)
+    {
+        engine->createRenderedTexture("classic-map", render_center_x_ * 2, render_center_y_ * 2);
+    }
+    engine->setRenderTarget(travel_width_ ? "classic-map" : "scene");
+}
+
+void Scene::drawTravelCursor(int viewX, int viewY, int elevation)
+{
+    if (cursor_x_ < 0 || cursor_y_ < 0 || cursor_x_ >= COORD_COUNT || cursor_y_ >= COORD_COUNT) { return; }
+    if (render_center_x_ <= 0 || render_center_y_ <= 0) { return; }
+    auto cursor = TextureManager::getInstance()->getTexture("mmap", 1);
+    if (!cursor) { return; }
+    cursor->load();
+    auto texture = cursor->getTexture();
+    if (!texture) { return; }
+    auto p = getWalkingPositionOnRender(cursor_x_, cursor_y_, viewX, viewY);
+    auto renderer = Engine::getInstance()->getRenderer();
+    int w, h;
+    if (!SDL_GetCurrentRenderOutputSize(renderer, &w, &h)) { return; }
+    const float sx = w / float(2 * render_center_x_), sy = h / float(2 * render_center_y_);
+    // Apply the one-based KYS pivot before scaling the map into the viewport.
+    SDL_FRect dst{ (p.x - cursor->dx + 4) * sx, (p.y - elevation * 4 - cursor->dy + 4) * sy,
+        cursor->w * sx, cursor->h * sy };
+    Engine::setColor(texture, { 255, 255, 255, 128 });
+    SDL_RenderTexture(renderer, texture, nullptr, &dst);
+}
+
 void Scene::renderLanternScene(Point position)
 {
     auto engine = Engine::getInstance();
+    const char* name = travel_width_ ? "classic-map" : "scene";
     auto ambient = DayNightSystem::getInstance()->getLighting().ambient_color;
     if (ambient.r == 255 && ambient.g == 255 && ambient.b == 255)
     {
-        engine->renderTextureToMain("scene");
+        engine->renderTextureToMain(name);
         return;
     }
     int w, h;
-    engine->getAssistTextureSize("scene", w, h);
+    engine->getAssistTextureSize(name, w, h);
     auto target = engine->getTexture("lantern-scene");
     int target_w = 0, target_h = 0;
     if (target) { engine->getTextureSize(target, target_w, target_h); }
@@ -121,7 +154,7 @@ void Scene::renderLanternScene(Point position)
             }
         }
     }
-    engine->renderTextureMesh(engine->getTexture("scene"), points, points, colors, indices);
+    engine->renderTextureMesh(engine->getTexture(name), points, points, colors, indices);
     engine->renderTextureToMain("lantern-scene");
 }
 
@@ -237,6 +270,12 @@ bool Scene::isWallTile(int tile_number)
 void Scene::calViewRegion()
 {
     Engine::getInstance()->getAssistTextureSize("scene", render_center_x_, render_center_y_);
+    if (travel_width_)
+    {
+        auto size = MapEffects::travelSize(travel_width_);
+        render_center_x_ = size.x * 4;
+        render_center_y_ = size.y * 4;
+    }
     render_center_x_ /= 2;
     render_center_y_ /= 2;
     view_width_region_ = render_center_x_ / TILE_W / 2 + 3;
@@ -433,6 +472,11 @@ Point Scene::getMousePosition(int mouse_x, int mouse_y, int view_x, int view_y)
     Engine::getInstance()->getUISize(w, h);
     double mouse_x1 = mouse_x * render_center_x_ * 2.0 / w;
     double mouse_y1 = mouse_y * render_center_y_ * 2.0 / h;
+    if (map_effects_drawn_)
+    {
+        mouse_x1 -= 4;
+        mouse_y1 -= 4;
+    }
 
     //mouse_x1 += TILE_W;
     mouse_y1 += TILE_H * 2;
