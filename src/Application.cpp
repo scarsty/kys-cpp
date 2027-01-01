@@ -1,11 +1,11 @@
 ﻿#include "Application.h"
 #include "Audio.h"
 #include "DayNightSystem.h"
-#include "MapEffects.h"
 #include "Engine.h"
 #include "Event.h"
 #include "Font.h"
 #include "GameUtil.h"
+#include "MapEffects.h"
 #include "TextureManager.h"
 #include "TitleScene.h"
 #include "Types.h"
@@ -89,7 +89,7 @@ int Application::run(bool showcase)
 void Application::config()
 {
     auto game = GameUtil::getInstance();
-    //RunNode::setRefreshInterval(game->getReal("game", "refresh_interval", 16));
+    RunNode::setRefreshInterval(game->getReal("game", "refresh_interval", 16.666666));
     Audio::getInstance()->setVolume(game->getInt("music", "volume", 50));
     Audio::getInstance()->setVolumeWav(game->getInt("music", "volumewav", 50));
     Event::getInstance()->setUseScript(game->getInt("game", "use_script", 1));

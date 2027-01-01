@@ -1,12 +1,12 @@
 ﻿#include "RunNode.h"
 #include "Audio.h"
+#include "Font.h"
+#include "GameEventQueue.h"
+#include "GameUtil.h"
 #include "MapEffects.h"
+#include "McpServer.h"
 #include "Scene.h"
 #include "Talk.h"
-#include "Font.h"
-#include "GameUtil.h"
-#include "GameEventQueue.h"
-#include "McpServer.h"
 #include "UISystem.h"
 #include "VirtualStick.h"
 
@@ -384,7 +384,27 @@ void RunNode::updateFrameSelfChilds()
         childs_[i]->updateFrameSelfChilds();
         if (exit_ || generation != run_generation) { return; }
     }
-    if (deal_event_) { updateFrame(); }
+    if (!deal_event_) { return; }
+    if (!usesFixedLogic())
+    {
+        updateFrame();
+        return;
+    }
+
+    const double now = Engine::getTicks();
+    if (logic_prev_ticks_ == 0) { logic_prev_ticks_ = now; }
+    logic_accumulator_ms_ += std::clamp(now - logic_prev_ticks_, 0.0, 250.0);
+    logic_prev_ticks_ = now;
+    const double interval = logicIntervalMs();
+    int steps = 0;
+    while (logic_accumulator_ms_ >= interval && steps < 8)
+    {
+        logic_accumulator_ms_ -= interval;
+        ++current_frame_;
+        updateFrame();
+        ++steps;
+        if (exit_ || generation != run_generation) { return; }
+    }
 }
 
 void RunNode::backRunSelfChilds()
@@ -398,7 +418,7 @@ void RunNode::backRunSelfChilds()
         }
     }
     backRun();
-    current_frame_++;    //此处统计帧数
+    if (!usesFixedLogic()) { current_frame_++; }    //固定逻辑场景在逻辑步中计数
 }
 
 void RunNode::dispatchEvent(EngineEvent& e, bool check_event)
@@ -581,8 +601,8 @@ void RunNode::present()
     if (render_message_)
     {
         const auto t = Engine::getTicks() - global_prev_present_ticks_;
-        int w = e->getPresentWidth();
-        int h = e->getPresentHeight();
+        int w, h;
+        e->getUISize(w, h);
         Font::getInstance()->draw(std::format("Render one frame in {:.3f} ms", t), 20, w - 300, h - 60);
         Font::getInstance()->draw(std::format("Render texture time is {}", Engine::getInstance()->getRenderTimes()), 20, w - 300, h - 35);
         e->resetRenderTimes();
@@ -620,6 +640,8 @@ int RunNode::run(bool in_root /*= true*/)
     {
         addIntoDrawTop(shared_from_this());
     }
+    logic_prev_ticks_ = Engine::getTicks();
+    logic_accumulator_ms_ = 0;
     onEntrance();
     running_ = true;
     while (true)

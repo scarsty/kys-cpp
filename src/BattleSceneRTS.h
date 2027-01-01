@@ -20,6 +20,7 @@ public:
     virtual void draw() override;
     virtual void dealEvent(EngineEvent& e) override;    //战场主循环
     void updateFrame() override;
+    double logicIntervalMs() const override { return 1000.0 / 30.0; }
     virtual void dealEvent2(EngineEvent& e) override;    //用于停止自动
     virtual void onEntrance() override;
     virtual void onExit() override;
@@ -81,7 +82,6 @@ private:
     std::unordered_map<Role*, Role*> retaliation_targets_;
     std::unordered_map<Role*, MoveOrder> move_orders_;
     double camera_update_ticks_ = 0;
-    int simulation_tick_ = 0;
     int simulation_frame_ = 0;
     Point selection_start_;
     Point selection_end_;

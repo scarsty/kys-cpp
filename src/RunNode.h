@@ -19,6 +19,8 @@ private:
 private:
     bool is_private_ = false;
     double prev_present_ticks_ = 0;
+    double logic_prev_ticks_ = 0;
+    double logic_accumulator_ms_ = 0;
 
 protected:
     std::vector<std::shared_ptr<RunNode>> childs_;
@@ -234,7 +236,10 @@ public:
     // Called once on the active root. Return true if a scene action consumed the frame.
     virtual bool handleFrameStart() { return false; }
 
-    virtual void updateFrame() {}    //仅在当前交互场景处理完输入后，每帧执行一次
+    virtual void updateFrame() {}    //仅在当前交互场景处理完输入后，每个逻辑帧执行一次
+
+    virtual bool usesFixedLogic() const { return false; }
+    virtual double logicIntervalMs() const { return 1000.0 / 60.0; }
 
     virtual void dealEvent2(EngineEvent& e) {}    //处理事件，执行模式和动画模式都会被执行，可用于制动
 

@@ -123,6 +123,8 @@ public:
     void backRun() override {}
 
     using BattleScene::usePaperPresentation;
+    bool usesFixedLogic() const override { return true; }
+    double logicIntervalMs() const override { return 1000.0 / 60.0; }
     void initializePaperPresentation();
     void drawPaperPresentation();
     void handlePaperPresentationEvent(EngineEvent& e);

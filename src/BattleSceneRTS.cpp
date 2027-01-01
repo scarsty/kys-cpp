@@ -1,11 +1,11 @@
 ﻿#include "BattleSceneRTS.h"
 #include "Audio.h"
-#include "SpriteMetadata.h"
 #include "Event.h"
 #include "Font.h"
 #include "GameUtil.h"
 #include "Head.h"
 #include "MainScene.h"
+#include "SpriteMetadata.h"
 #include "TeamMenu.h"
 #include "Weather.h"
 
@@ -697,11 +697,6 @@ void BattleSceneRTS::dealEvent(EngineEvent& e)
 void BattleSceneRTS::updateFrame()
 {
     updateEdgeScroll();
-    simulation_tick_ = (simulation_tick_ + 1) % 2;
-    if (simulation_tick_ != 0)
-    {
-        return;
-    }
     simulation_frame_++;
     if (shake_ > 0)
     {
@@ -730,7 +725,6 @@ void BattleSceneRTS::dealEvent2(EngineEvent& e)
 void BattleSceneRTS::onEntrance()
 {
     camera_update_ticks_ = Engine::getTicks();
-    simulation_tick_ = 0;
     simulation_frame_ = 0;
     selecting_ = false;
     panning_ = false;
@@ -1962,7 +1956,6 @@ void BattleSceneRTS::defaultMagicEffect(AttackEffect& ae, Role* r)
     }
     //LOG("{} attack {} with {} as {}, hurt {}\n", ae.Attacker->Name, r->Name, ae.UsingMagic->Name, ae.OperationType, int(hurt));
 }
-
 
 void BattleSceneRTS::makeSpecialMagicEffect()
 {
