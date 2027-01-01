@@ -22,6 +22,8 @@ render_width = 1920
 render_height = 1080
 ```
 
+4× 模式下，主纹理随窗口放大到场景分辨率。以上配置在 1920 × 1080 窗口中直接绘制 1080p 地图，菜单和鼠标仍使用 1280 × 720 的逻辑坐标。Windows 优先使用 Direct3D 11。已有的 `renderer` 设置优先，例如 `renderer = direct3d12`。
+
 - 场景和战场共用 `resource/smap/`，大地图用 `resource/mmap/`。战场布局仍来自 `warfld.idx` 和 `warfld.grp`。头像、物品、战斗和特效分别放在 `resource/` 下的 `head/`、`item/`、`fight/fightNNN/`、`eft/eftNNN/`。
 - 同组图片统一使用 WebP 或 PNG。默认设置 `png_from_path = 0` 优先打开同名 ZIP，图片和索引应放在 ZIP 根目录。更换倍率时移走旧版预绘地面 `*-earth`。全散图设置会跳过所有图库 ZIP。
 - 替换地图图块时按图号命名，如 `154.webp`。动画从 `154_0.webp` 起连续编号，最多 10 帧，每帧 100 毫秒。单图优先，换成动画时要移开同号单图。各帧共用一组偏移。

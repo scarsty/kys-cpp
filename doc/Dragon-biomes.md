@@ -53,6 +53,10 @@ $game = 'D:\games\kys-cpp-dragon-4x\game-dragon'
 ./x64/Release/kys.exe $game --capture-map arena.png battle 28 31 38 --light golden --weather mist --at-ms 3456
 ```
 
+下图是 Windows 版海滨夜雨。用 `world 220 267 --actor 2515 --light night --weather storm --at-ms 1200 --size 1920x1080` 可复现同一视角。
+
+![海滨夜雨，1920 × 1080](../pic/dragon-coast.png)
+
 ## 接入共享渲染库
 
 桌面、Android 和网页构建都链接 [kys-map-effects](https://github.com/fyt000/kys-map-effects) 的同一提交。在仓库根目录运行 `git submodule update --init --recursive` 即可取得指定版本。CMake 目标和 C++ 命名空间均为 `kys::map_effects`，入口为 `#include <kys/map_effects.hpp>`。
@@ -60,5 +64,7 @@ $game = 'D:\games\kys-cpp-dragon-4x\game-dragon'
 - [MapEffects.cpp](../src/MapEffects.cpp) 从 KYS-CPP 读取地图、图库、偏移和设置。KYS-CPP 的坐标为列、行，传入 `Camera` 时交换顺序。地图和战斗帧每轴用 `round(offset / 4) - 1` 将标准偏移转换成逻辑像素，恰好一半时向远离零的方向取整。用 `numberedTile(MapKind::World, id)` 查询大地图可选标注，场景和战场分别用 `Scene` 和 `Battle`。
 - [SpriteMetadata.cpp](../src/SpriteMetadata.cpp) 处理头像变体、战斗分帧接地点和招式标注。[MapCapture.cpp](../src/MapCapture.cpp) 与 [MapShowcase.cpp](../src/MapShowcase.cpp) 调用游戏内同一绘制入口。
 - 共享库负责地貌、房间、光照、天气和 SDL 合成。游戏保留剧情、事件、交互和存档。收到 `DrawResult::Fallback` 时用原绘制路径。捕获 `kys::map_effects::Error` 时记录 `code()` 和诊断信息，停用本次运行中的环境效果，编号图仍可用。
+
+保留同一个 `SdlMapTarget`，让共享库复用 GPU 上的地形，移动时只更新新露出的边缘和角色变化区域，分帧预载下一页。`terrainDensity` 根据输出、视野和纹理上限选择 2× 或 4× 采样。网页版在 1080p 及以下用 2× 采样，仍读取同一套 4× 图库。
 
 更新渲染库时，先在库中构建并运行测试，再让两个游戏的 `kys-map-effects` 子模块指向同一提交。对照固定时刻的截图，确认效果后提交子模块指针。
