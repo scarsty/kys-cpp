@@ -1,4 +1,4 @@
-﻿cmake_minimum_required(VERSION 3.16)
+﻿cmake_minimum_required(VERSION 3.20)
 project(kys)
 
 set(CMAKE_VERBOSE_MAKEFILE on)
@@ -77,5 +77,6 @@ if (APPLE)
     set(LINK_LIBRARIES ${LINK_LIBRARIES} iconv)
 endif ()
 
+add_subdirectory(../kys-map-effects kys-map-effects)
 add_executable(kys ${SRC_LIST})
-target_link_libraries(kys ${LINK_LIBRARIES})
+target_link_libraries(kys kys::map_effects ${LINK_LIBRARIES})

@@ -19,11 +19,15 @@ def asset_group(relative):
     if folder == "resource":
         if len(parts) > 2 and parts[0] in ("fight", "eft"):
             return folder, parts[0], parts[1]  # Keep one actor or effect with its frame tables.
+        if len(parts) > 2 and parts[1] in ("variants", "connected", "masks"):
+            return folder, parts[0], parts[1]
         return folder, parts[0] if len(parts) > 1 else relative.stem
     if folder == "save":
         stem = relative.stem.lower()
         slot = stem.removeprefix("s").removeprefix("d")
         return folder, slot if slot.isdecimal() else "base"
+    if folder == "biomes":
+        return folder, relative.suffix
     if folder == "music" and relative.suffix.lower() == ".mp3":
         return folder, relative.name
     if folder == "font":
@@ -76,7 +80,8 @@ def package(source, target):
         # A scene touches a handful of IDs spread across large banks. Keep
         # those downloads small, while reading an animation strip together.
         limit = BUNDLE_LIMIT
-        if group[0] == "resource" and group[1] in ("smap", "mmap", "head", "item", "title"):
+        if group[0] == "biomes" or (group[0] == "resource" and group[1] in
+                                   ("smap", "mmap", "head", "item", "title")):
             limit = TILE_LIMIT
         if group[0] == "resource":
             files.sort(key=file_order)
