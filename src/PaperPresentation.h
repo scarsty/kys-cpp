@@ -26,19 +26,6 @@ struct PaperRenderSprite
     int order = 0;
 };
 
-struct PaperGroundTargets
-{
-    Texture* base_texture = nullptr;
-    Texture* texture = nullptr;
-    int base_content_width = 0;
-    int base_content_height = 0;
-    int texture_width = 0;
-    int texture_height = 0;
-    int base_width = 0;
-    int base_height = 0;
-    int texture_size = 0;
-};
-
 struct PaperRoleInfoAnchor
 {
     Role* role = nullptr;
@@ -93,8 +80,6 @@ class PaperPresentation
 {
 public:
     void initialize();
-    void renderGroundMesh(Engine* engine, const PaperGroundTargets& targets,
-        Camera& camera, int coordinate_count, int tile_width) const;
     void renderGroundOverlays(Engine* engine, Camera& camera,
         const std::vector<PaperGroundOverlay>& overlays) const;
     void appendMapSprites(Engine* engine, Camera& camera, MapSquareInt& building_layer,
@@ -116,19 +101,17 @@ public:
 
 private:
     static constexpr float GroundMeshCenterRatio = 0.64f;
-    static constexpr int GroundMeshTargetDivisions = 160;
-    static constexpr int GroundMeshExtensionDivisionsPerSide = 10;
+    static constexpr int GroundMeshTargetDivisions = 140;
     static constexpr int GroundMeshOriginalEdgeDivisionsPerSide = 18;
     static constexpr float GroundEdgeFadeTileCount = 16.0f;
     static constexpr float GroundHorizonFadeStartRatio = 0.72f;
     static constexpr float GroundHorizonFadeEndRatio = 1.35f;
     static constexpr float GroundRadialFadeStartRatio = 0.34f;
     static constexpr float GroundRadialFadeEndRatio = 0.48f;
-    PaperGroundTargets createGroundTargets(Engine* engine, int coordinate_count,
-        int tile_width, int tile_height, int requested_extension);
+    void renderGroundMesh(Engine* engine, Camera& camera) const;
     void bakeGround(Engine* engine);
     PaperSky sky_;
-    PaperGroundTargets ground_targets_;
+    Texture* ground_ = nullptr;
     PaperScene scene_;
     Pointf initial_focus_;
 };

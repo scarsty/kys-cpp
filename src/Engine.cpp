@@ -949,11 +949,12 @@ Texture* Engine::loadImageFromMemory(const std::string& content, int as_white) c
     return tex;
 }
 
-void Engine::toWhite(Surface* sur)
+void Engine::toWhite(Surface*& sur)
 {
     if (sur->format != SDL_PIXELFORMAT_RGBA8888)
     {
         auto sur2 = SDL_ConvertSurface(sur, SDL_PIXELFORMAT_RGBA8888);
+        if (!sur2) { return; }
         SDL_DestroySurface(sur);
         sur = sur2;
     }

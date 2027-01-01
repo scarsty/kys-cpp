@@ -47,9 +47,56 @@ void SubScene::setID(int id)
         return;
     }
     //submap_info_->ID = submap_id_;    //这句是修正存档中可能存在的错误
+    prepareGroundBorder();
     exit_music_ = submap_info_->ExitMusic;
     Audio::getInstance()->playMusic(submap_info_->EntranceMusic);
     LOG("Sub Scene {}, {}\n", submap_id_, submap_info_->Name);
+}
+
+// 4 倍图的可视区域可能超出地图。只补绘制用的地面，保留地道和洞穴外的黑边。
+void SubScene::prepareGroundBorder()
+{
+    if (TILE_W != 4 * TILE_W_0) { return; }
+    const int last = COORD_COUNT - 1;
+    ground_border_.resize(COORD_COUNT);
+    std::vector<Point> queue;
+    queue.reserve(COORD_COUNT * COORD_COUNT);
+    bool reaches_edge = false;
+    int covered = 0;
+    for (int y = 0; y <= last; ++y)
+    {
+        for (int x = 0; x <= last; ++x)
+        {
+            auto ground = submap_info_->Earth(x, y);
+            ground_border_.data(x, y) = ground;
+            if (ground > 0)
+            {
+                reaches_edge |= x == 0 || x == last || y == 0 || y == last;
+                if (submap_info_->Building(x, y) <= 1) { queue.push_back({ x, y }); }
+            }
+            else if (submap_info_->Building(x, y) > 1) { ++covered; }
+        }
+    }
+    const int half = COORD_COUNT * COORD_COUNT / 2;
+    if (covered > half || (!reaches_edge && int(queue.size()) < half))
+    {
+        ground_border_.resize(0);
+        return;
+    }
+
+    // 从最近的地块向空白处延伸。地图和存档始终读取原来的图号。
+    for (size_t i = 0; i < queue.size(); ++i)
+    {
+        Point p = queue[i];
+        for (int dir = 0; dir < 4; ++dir)
+        {
+            int x, y;
+            getTowardsPosition(p.x, p.y, dir, &x, &y);
+            if (isOutLine(x, y) || ground_border_.data(x, y) > 0) { continue; }
+            ground_border_.data(x, y) = ground_border_.data(p.x, p.y);
+            queue.push_back({ x, y });
+        }
+    }
 }
 
 void SubScene::draw()
@@ -100,6 +147,7 @@ void SubScene::draw()
     }
     else
     {
+        bool open = ground_border_.size() > 0;
         //#ifndef _DEBUG
         for (int sum = -view_sum_region_; sum <= view_sum_region_ + 15; sum++)
         {
@@ -110,26 +158,19 @@ void SubScene::draw()
                 auto p = getWalkingPositionOnRender(ix, iy, view_x_, view_y_);
                 p.x += x_;
                 p.y += y_;
-                if (!isOutLine(ix, iy))
+                bool outside = isOutLine(ix, iy);
+                if (open || !outside)
                 {
-                    int h = submap_info_->BuildingHeight(ix, iy);
-                    int num = submap_info_->Earth(ix, iy) / 2;
+                    int h = outside ? 0 : submap_info_->BuildingHeight(ix, iy);
+                    int num = outside ? 0 : submap_info_->Earth(ix, iy) / 2;
+                    if (open && num <= 0)
+                    {
+                        num = ground_border_.data(std::clamp(ix, 0, COORD_COUNT - 1), std::clamp(iy, 0, COORD_COUNT - 1)) / 2;
+                    }
                     //低高度地面
                     if (num > 0 && h <= 2)
                     {
-                        if (earth_texture == nullptr)
-                        {
-                            TextureManager::getInstance()->renderTexture("smap", num, p.x, p.y, { ambient_color });
-                        }
-                        else
-                        {
-                            auto tex = TextureManager::getInstance()->getTexture("smap", num);
-                            //用大图画时的闪烁地面
-                            if (tex->count > 1)
-                            {
-                                TextureManager::getInstance()->renderTexture(tex, p.x, p.y, { ambient_color });
-                            }
-                        }
+                        TextureManager::getInstance()->renderTexture("smap", num, p.x, p.y, { ambient_color });
                     }
                 }
             }
@@ -188,7 +229,7 @@ void SubScene::draw()
                 int h0 = submap_info_->BuildingHeight(ix, iy);    //高清模式要乘以倍率
                 int h = h0 * rate;
                 int num = submap_info_->Earth(ix, iy) / 2;
-                if (num > 0 && (!earth_texture || (earth_texture && h0 > 2 && rate == 1)))    //判断有点复杂，暂时先这样，高清模式下有高度的地面才画小图
+                if (num > 0 && h0 > 2 && (!earth_texture || rate == 1))
                 {
                     TextureManager::getInstance()->renderTexture("smap", num, p.x, p.y, { ambient_color });
                 }
@@ -472,8 +513,11 @@ void SubScene::onEntrance()
 
     //一大块地面的纹理，预先拼好地面，可以减少绘制的次数
     //暂时不使用这种方法，地面的动态效果会消失
-    Engine::getInstance()->createRenderedTexture("searth", COORD_COUNT * TILE_W * 2, COORD_COUNT * TILE_H * 2);
-    reDrawEarthTexture();
+    if (TILE_W < 4 * TILE_W_0)
+    {
+        Engine::getInstance()->createRenderedTexture("searth", COORD_COUNT * TILE_W * 2, COORD_COUNT * TILE_H * 2);
+        reDrawEarthTexture();
+    }
     //Engine::getInstance()->saveTexture(earth_texture, std::format("{}.bmp", submap_id_).c_str());
     //Fade::fadeIn(8);
     auto scene_name = std::make_shared<TextBox>();

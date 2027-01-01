@@ -101,7 +101,6 @@ void PaperPresentation::initializeScene(Engine* engine, const PaperScene& scene)
     {
         initial_focus_ = {};
     }
-    createGroundTargets(engine, scene_.coordinate_count, scene_.tile_width, scene_.tile_height, 0);
     bakeGround(engine);
 }
 
@@ -115,7 +114,7 @@ void PaperPresentation::renderScene(Engine* engine, PaperFrame& frame)
     engine->setRenderTarget("scene");
     engine->fillColor({ 0, 0, 0, 255 }, 0, 0, frame.scene_width, frame.scene_height);
     renderSky(engine, frame.scene_width, frame.scene_height, camera.pos, camera.center);
-    renderGroundMesh(engine, ground_targets_, camera, scene_.coordinate_count, scene_.tile_width);
+    renderGroundMesh(engine, camera);
     renderGroundOverlays(engine, camera, frame.ground_overlays);
     std::vector<PaperRenderSprite> scene_sprites;
     if (scene_.building_layer && scene_.to_world)
@@ -146,46 +145,6 @@ void PaperPresentation::initialize()
     sky_.generateClouds();
 }
 
-PaperGroundTargets PaperPresentation::createGroundTargets(Engine* engine, int coordinate_count,
-    int tile_width, int tile_height, int requested_extension)
-{
-    PaperGroundTargets targets;
-    targets.base_content_width = coordinate_count * tile_width * 2;
-    targets.base_content_height = coordinate_count * tile_height * 2;
-    targets.texture_size = coordinate_count * tile_width * 2;
-
-    int extension = requested_extension;
-    for (;;)
-    {
-        targets.base_width = targets.base_content_width + extension * tile_width * 4;
-        targets.base_height = targets.base_content_height + extension * tile_height * 4;
-        targets.texture_width = targets.texture_size + extension * tile_width * 4;
-        targets.texture_height = targets.texture_size + extension * tile_width * 4;
-        engine->createRenderedTexture("earth_base", targets.base_width, targets.base_height);
-        engine->createRenderedTexture("earth", targets.texture_width, targets.texture_height);
-        targets.base_texture = engine->getTexture("earth_base");
-        targets.texture = engine->getTexture("earth");
-        if ((targets.base_texture && targets.texture) || extension == 0)
-        {
-            break;
-        }
-        extension /= 2;
-    }
-
-    if (targets.base_texture)
-    {
-        engine->getTextureSize(targets.base_texture, targets.base_width, targets.base_height);
-    }
-    if (targets.texture)
-    {
-        engine->getTextureSize(targets.texture, targets.texture_width, targets.texture_height);
-    }
-
-    engine->createRenderedTexture("earth2", targets.texture_size, targets.texture_size);
-    ground_targets_ = targets;
-    return ground_targets_;
-}
-
 void PaperPresentation::bakeGround(Engine* engine)
 {
     if (!scene_.earth_layer || !scene_.to_world)
@@ -196,290 +155,238 @@ void PaperPresentation::bakeGround(Engine* engine)
     constexpr int EdgeStretchSourceDivisor = 16;
     const int coordinate_count = scene_.coordinate_count;
     const int square_fill_extension = coordinate_count;
-    auto earth_base_texture = ground_targets_.base_texture;
-    auto earth_texture = ground_targets_.texture;
-    const int base_earth_w = ground_targets_.base_content_width;
-    const int base_earth_h = ground_targets_.base_content_height;
-    const int paper_earth_size = ground_targets_.texture_size;
-    const int actual_base_earth_w = ground_targets_.base_width;
-    const int actual_base_earth_h = ground_targets_.base_height;
-    const int actual_paper_earth_w = ground_targets_.texture_width;
-    const int actual_paper_earth_h = ground_targets_.texture_height;
-    const int base_offset_x = std::max(0, (actual_base_earth_w - base_earth_w) / 2);
-    const int base_offset_y = std::max(0, (actual_base_earth_h - base_earth_h) / 2);
-    if (earth_base_texture)
-    {
-        Engine::setTextureBlendMode(earth_base_texture);
-        Engine::setTextureScaleNearest(earth_base_texture);
-        engine->setRenderTarget(earth_base_texture);
-        engine->fillColor({ 0, 0, 0, 0 }, 0, 0, actual_base_earth_w, actual_base_earth_h, BLENDMODE_NONE);
+    const int base_earth_w = coordinate_count * scene_.tile_width * 2;
+    const int base_earth_h = coordinate_count * scene_.tile_height * 2;
+    // Keep the isometric image. The mesh can stretch its UVs without allocating
+    // a square copy or a second full-field scratch target every frame.
+    const int limit = engine->getMaxTextureSize();
+    int divisor = 1;
+    while (limit > 0 && base_earth_w / divisor > limit) { divisor *= 2; }
+    engine->createRenderedTexture("earth", base_earth_w / divisor, base_earth_h / divisor);
+    ground_ = engine->getTexture("earth");
+    if (!ground_) { return; }
+    Engine::setTextureBlendMode(ground_);
+    Engine::setTextureScaleLinear(ground_);
+    engine->setRenderTarget(ground_);
+    SDL_SetRenderScale(engine->getRenderer(), 1.0f / divisor, 1.0f / divisor);
+    engine->fillColor({ 0, 0, 0, 0 }, 0, 0, base_earth_w, base_earth_h, BLENDMODE_NONE);
 
-        auto texture_manager = TextureManager::getInstance();
-        struct GroundTile
+    auto texture_manager = TextureManager::getInstance();
+    struct GroundTile
+    {
+        TextureWarpper* texture = nullptr;
+        int x = 0;
+        int y = 0;
+    };
+    std::vector<GroundTile> ground_tiles;
+    ground_tiles.reserve(coordinate_count * coordinate_count);
+    auto tile_index = [coordinate_count](int x, int y)
+    {
+        return x + y * coordinate_count;
+    };
+    std::vector<int> ground_tile_indices(coordinate_count * coordinate_count, -1);
+    std::vector<int> row_first_valid(coordinate_count, -1);
+    std::vector<int> row_last_valid(coordinate_count, -1);
+    std::vector<int> column_first_valid(coordinate_count, -1);
+    std::vector<int> column_last_valid(coordinate_count, -1);
+    for (int y = 0; y < coordinate_count; y++)
+    {
+        for (int x = 0; x < coordinate_count; x++)
         {
-            TextureWarpper* texture = nullptr;
-            int x = 0;
-            int y = 0;
-        };
-        std::vector<GroundTile> ground_tiles;
-        ground_tiles.reserve(coordinate_count * coordinate_count);
-        auto tile_index = [coordinate_count](int x, int y)
-        {
-            return x + y * coordinate_count;
-        };
-        std::vector<int> ground_tile_indices(coordinate_count * coordinate_count, -1);
-        std::vector<int> row_first_valid(coordinate_count, -1);
-        std::vector<int> row_last_valid(coordinate_count, -1);
-        std::vector<int> column_first_valid(coordinate_count, -1);
-        std::vector<int> column_last_valid(coordinate_count, -1);
-        for (int y = 0; y < coordinate_count; y++)
-        {
-            for (int x = 0; x < coordinate_count; x++)
+            int tile_number = scene_.earth_layer->data(x, y) / 2;
+            auto texture = tile_number > 0 ? texture_manager->getTexture("smap", tile_number) : nullptr;
+            if (!texture)
             {
-                int tile_number = scene_.earth_layer->data(x, y) / 2;
-                auto texture = tile_number > 0 ? texture_manager->getTexture("smap", tile_number) : nullptr;
-                if (!texture)
-                {
-                    continue;
-                }
-                int source_index = int(ground_tiles.size());
-                ground_tiles.push_back({ texture, x, y });
-                ground_tile_indices[tile_index(x, y)] = source_index;
-                if (row_first_valid[y] < 0) { row_first_valid[y] = x; }
-                row_last_valid[y] = x;
-                if (column_first_valid[x] < 0) { column_first_valid[x] = y; }
-                column_last_valid[x] = y;
+                continue;
             }
+            int source_index = int(ground_tiles.size());
+            ground_tiles.push_back({ texture, x, y });
+            ground_tile_indices[tile_index(x, y)] = source_index;
+            if (row_first_valid[y] < 0) { row_first_valid[y] = x; }
+            row_last_valid[y] = x;
+            if (column_first_valid[x] < 0) { column_first_valid[x] = y; }
+            column_last_valid[x] = y;
         }
-        std::vector<int> edge_tile_indices;
-        constexpr int NeighborOffsets[4][2] = { { -1, 0 }, { 1, 0 }, { 0, -1 }, { 0, 1 } };
-        for (int index = 0; index < int(ground_tiles.size()); index++)
+    }
+    std::vector<int> edge_tile_indices;
+    constexpr int NeighborOffsets[4][2] = { { -1, 0 }, { 1, 0 }, { 0, -1 }, { 0, 1 } };
+    for (int index = 0; index < int(ground_tiles.size()); index++)
+    {
+        const auto& tile = ground_tiles[index];
+        for (const auto& offset : NeighborOffsets)
         {
-            const auto& tile = ground_tiles[index];
-            for (const auto& offset : NeighborOffsets)
-            {
-                int x = tile.x + offset[0];
-                int y = tile.y + offset[1];
-                if (x < 0 || x >= coordinate_count || y < 0 || y >= coordinate_count
-                    || ground_tile_indices[tile_index(x, y)] < 0)
-                {
-                    edge_tile_indices.push_back(index);
-                    break;
-                }
-            }
-        }
-        if (edge_tile_indices.empty())
-        {
-            for (int index = 0; index < int(ground_tiles.size()); index++)
+            int x = tile.x + offset[0];
+            int y = tile.y + offset[1];
+            if (x < 0 || x >= coordinate_count || y < 0 || y >= coordinate_count
+                || ground_tile_indices[tile_index(x, y)] < 0)
             {
                 edge_tile_indices.push_back(index);
+                break;
             }
         }
-        auto get_original_tile_index = [&](int x, int y)
+    }
+    if (edge_tile_indices.empty())
+    {
+        for (int index = 0; index < int(ground_tiles.size()); index++)
         {
-            if (x < 0 || x >= coordinate_count || y < 0 || y >= coordinate_count)
+            edge_tile_indices.push_back(index);
+        }
+    }
+    auto get_original_tile_index = [&](int x, int y)
+    {
+        if (x < 0 || x >= coordinate_count || y < 0 || y >= coordinate_count)
+        {
+            return -1;
+        }
+        return ground_tile_indices[tile_index(x, y)];
+    };
+    auto find_nearest_edge_tile = [&](int x, int y)
+    {
+        int best_index = -1;
+        int best_distance = std::numeric_limits<int>::max();
+        for (int source_index : edge_tile_indices)
+        {
+            const auto& tile = ground_tiles[source_index];
+            int dx = tile.x - x;
+            int dy = tile.y - y;
+            int distance = dx * dx + dy * dy;
+            if (distance < best_distance)
             {
-                return -1;
+                best_distance = distance;
+                best_index = source_index;
             }
-            return ground_tile_indices[tile_index(x, y)];
-        };
-        auto find_nearest_edge_tile = [&](int x, int y)
+        }
+        return best_index;
+    };
+    auto get_extension_source_index = [&](int x, int y)
+    {
+        int source_index = get_original_tile_index(x, y);
+        if (source_index >= 0)
         {
-            int best_index = -1;
-            int best_distance = std::numeric_limits<int>::max();
-            for (int source_index : edge_tile_indices)
+            return source_index;
+        }
+        int source_x = std::clamp(x, 0, coordinate_count - 1);
+        int source_y = std::clamp(y, 0, coordinate_count - 1);
+        if (y < 0 && column_first_valid[source_x] >= 0) { source_y = column_first_valid[source_x]; }
+        else if (y >= coordinate_count && column_last_valid[source_x] >= 0) { source_y = column_last_valid[source_x]; }
+        if (x < 0 && row_first_valid[source_y] >= 0) { source_x = row_first_valid[source_y]; }
+        else if (x >= coordinate_count && row_last_valid[source_y] >= 0) { source_x = row_last_valid[source_y]; }
+        source_index = get_original_tile_index(source_x, source_y);
+        return source_index >= 0 ? source_index : find_nearest_edge_tile(x, y);
+    };
+    for (int y = -square_fill_extension; y < coordinate_count + square_fill_extension; y++)
+    {
+        for (int x = -square_fill_extension; x < coordinate_count + square_fill_extension; x++)
+        {
+            int source_index = get_extension_source_index(x, y);
+            if (source_index < 0)
             {
-                const auto& tile = ground_tiles[source_index];
-                int dx = tile.x - x;
-                int dy = tile.y - y;
-                int distance = dx * dx + dy * dy;
-                if (distance < best_distance)
-                {
-                    best_distance = distance;
-                    best_index = source_index;
-                }
+                continue;
             }
-            return best_index;
-        };
-        auto get_extension_source_index = [&](int x, int y)
-        {
-            int source_index = get_original_tile_index(x, y);
-            if (source_index >= 0)
+            auto texture = ground_tiles[source_index].texture;
+            texture->load();
+            auto source_texture = texture->getTexture();
+            if (!source_texture)
             {
-                return source_index;
+                continue;
             }
-            int source_x = std::clamp(x, 0, coordinate_count - 1);
-            int source_y = std::clamp(y, 0, coordinate_count - 1);
-            if (y < 0 && column_first_valid[source_x] >= 0) { source_y = column_first_valid[source_x]; }
-            else if (y >= coordinate_count && column_last_valid[source_x] >= 0) { source_y = column_last_valid[source_x]; }
-            if (x < 0 && row_first_valid[source_y] >= 0) { source_x = row_first_valid[source_y]; }
-            else if (x >= coordinate_count && row_last_valid[source_y] >= 0) { source_x = row_last_valid[source_y]; }
-            source_index = get_original_tile_index(source_x, source_y);
-            return source_index >= 0 ? source_index : find_nearest_edge_tile(x, y);
-        };
-        for (int y = -square_fill_extension; y < coordinate_count + square_fill_extension; y++)
+            Engine::setColor(source_texture, { 255, 255, 255, 255 });
+            auto position = scene_.to_world(x, y);
+            engine->renderTexture(source_texture, int(position.x) - texture->dx,
+                int(std::round(position.y * scene_.tile_height / float(scene_.tile_width))) - texture->dy,
+                texture->w, texture->h);
+        }
+    }
+
+    auto battle_earth_group = texture_manager->getTextureGroup("battle-earth");
+    std::string battle_earth_filename;
+    if (battle_earth_group->getTextureCount() > 0)
+    {
+        battle_earth_filename = std::to_string(scene_.battle_field_id) + battle_earth_group->info_.ext_;
+    }
+    if (!battle_earth_filename.empty() && !battle_earth_group->getFileContent(battle_earth_filename).empty())
+    {
+        auto texture = texture_manager->getTexture("battle-earth", scene_.battle_field_id);
+        if (texture)
         {
-            for (int x = -square_fill_extension; x < coordinate_count + square_fill_extension; x++)
+            texture->load();
+            auto source_texture = texture->getTexture();
+            if (source_texture)
             {
-                int source_index = get_extension_source_index(x, y);
-                if (source_index < 0)
-                {
-                    continue;
-                }
-                auto texture = ground_tiles[source_index].texture;
-                texture->load();
-                auto source_texture = texture->getTexture();
-                if (!source_texture)
-                {
-                    continue;
-                }
                 Engine::setColor(source_texture, { 255, 255, 255, 255 });
-                auto position = scene_.to_world(x, y);
-                engine->renderTexture(source_texture, base_offset_x + int(position.x) - texture->dx,
-                    base_offset_y + int(std::round(position.y * scene_.tile_height / float(scene_.tile_width))) - texture->dy,
-                    texture->w, texture->h);
-            }
-        }
-
-        auto battle_earth_group = texture_manager->getTextureGroup("battle-earth");
-        std::string battle_earth_filename;
-        if (battle_earth_group->getTextureCount() > 0)
-        {
-            battle_earth_filename = std::to_string(scene_.battle_field_id) + battle_earth_group->info_.ext_;
-        }
-        if (!battle_earth_filename.empty() && !battle_earth_group->getFileContent(battle_earth_filename).empty())
-        {
-            auto texture = texture_manager->getTexture("battle-earth", scene_.battle_field_id);
-            if (texture)
-            {
-                texture->load();
-                auto source_texture = texture->getTexture();
-                if (source_texture)
+                int source_w = texture->w;
+                int source_h = texture->h;
+                engine->getTextureSize(source_texture, source_w, source_h);
+                int center_x = -texture->dx;
+                int center_y = -texture->dy;
+                int strip_w = std::clamp(source_w / EdgeStretchSourceDivisor, 1, source_w);
+                int strip_h = std::clamp(source_h / EdgeStretchSourceDivisor, 1, source_h);
+                auto render_piece = [&](Rect source, Rect destination)
                 {
-                    Engine::setColor(source_texture, { 255, 255, 255, 255 });
-                    int source_w = texture->w;
-                    int source_h = texture->h;
-                    engine->getTextureSize(source_texture, source_w, source_h);
-                    int center_x = base_offset_x - texture->dx;
-                    int center_y = base_offset_y - texture->dy;
-                    int strip_w = std::clamp(source_w / EdgeStretchSourceDivisor, 1, source_w);
-                    int strip_h = std::clamp(source_h / EdgeStretchSourceDivisor, 1, source_h);
-                    auto render_piece = [&](Rect source, Rect destination)
+                    if (source.w > 0 && source.h > 0 && destination.w > 0 && destination.h > 0)
                     {
-                        if (source.w > 0 && source.h > 0 && destination.w > 0 && destination.h > 0)
-                        {
-                            engine->renderTexture(source_texture, &source, &destination);
-                        }
-                    };
-                    render_piece({ 0, 0, source_w, source_h }, { center_x, center_y, base_earth_w, base_earth_h });
-                    render_piece({ 0, 0, strip_w, source_h }, { 0, center_y, center_x, base_earth_h });
-                    render_piece({ source_w - strip_w, 0, strip_w, source_h },
-                        { center_x + base_earth_w, center_y, actual_base_earth_w - center_x - base_earth_w, base_earth_h });
-                    render_piece({ 0, 0, source_w, strip_h }, { center_x, 0, base_earth_w, center_y });
-                    render_piece({ 0, source_h - strip_h, source_w, strip_h },
-                        { center_x, center_y + base_earth_h, base_earth_w, actual_base_earth_h - center_y - base_earth_h });
-                    render_piece({ 0, 0, strip_w, strip_h }, { 0, 0, center_x, center_y });
-                    render_piece({ source_w - strip_w, 0, strip_w, strip_h },
-                        { center_x + base_earth_w, 0, actual_base_earth_w - center_x - base_earth_w, center_y });
-                    render_piece({ 0, source_h - strip_h, strip_w, strip_h },
-                        { 0, center_y + base_earth_h, center_x, actual_base_earth_h - center_y - base_earth_h });
-                    render_piece({ source_w - strip_w, source_h - strip_h, strip_w, strip_h },
-                        { center_x + base_earth_w, center_y + base_earth_h,
-                            actual_base_earth_w - center_x - base_earth_w, actual_base_earth_h - center_y - base_earth_h });
-                }
+                        engine->renderTexture(source_texture, &source, &destination);
+                    }
+                };
+                render_piece({ 0, 0, source_w, source_h }, { center_x, center_y, base_earth_w, base_earth_h });
+                render_piece({ 0, 0, strip_w, source_h }, { 0, center_y, center_x, base_earth_h });
+                render_piece({ source_w - strip_w, 0, strip_w, source_h },
+                    { center_x + base_earth_w, center_y, -center_x, base_earth_h });
+                render_piece({ 0, 0, source_w, strip_h }, { center_x, 0, base_earth_w, center_y });
+                render_piece({ 0, source_h - strip_h, source_w, strip_h },
+                    { center_x, center_y + base_earth_h, base_earth_w, -center_y });
+                render_piece({ 0, 0, strip_w, strip_h }, { 0, 0, center_x, center_y });
+                render_piece({ source_w - strip_w, 0, strip_w, strip_h },
+                    { center_x + base_earth_w, 0, -center_x, center_y });
+                render_piece({ 0, source_h - strip_h, strip_w, strip_h },
+                    { 0, center_y + base_earth_h, center_x, -center_y });
+                render_piece({ source_w - strip_w, source_h - strip_h, strip_w, strip_h },
+                    { center_x + base_earth_w, center_y + base_earth_h,
+                        -center_x, -center_y });
             }
         }
     }
-
-    if (earth_texture && earth_base_texture)
-    {
-        Engine::setTextureBlendMode(earth_texture);
-        Engine::setTextureScaleLinear(earth_texture);
-        engine->setRenderTarget(earth_texture);
-        engine->fillColor({ 0, 0, 0, 0 }, 0, 0, actual_paper_earth_w, actual_paper_earth_h, BLENDMODE_NONE);
-        Engine::setColor(earth_base_texture, { 255, 255, 255, 255 });
-        Rect source = { 0, 0, actual_base_earth_w, actual_base_earth_h };
-        Rect destination = { 0, 0, actual_paper_earth_w, actual_paper_earth_h };
-        engine->renderTexture(earth_base_texture, &source, &destination);
-    }
-
-    if (auto earth_texture2 = engine->getTexture("earth2"))
-    {
-        engine->setRenderTarget(earth_texture2);
-        engine->fillColor({ 0, 0, 0, 0 }, 0, 0, paper_earth_size, paper_earth_size, BLENDMODE_NONE);
-    }
+    SDL_SetRenderScale(engine->getRenderer(), 1.0f, 1.0f);
 }
 
-void PaperPresentation::renderGroundMesh(Engine* engine, const PaperGroundTargets& targets,
-    Camera& camera, int coordinate_count, int tile_width) const
+void PaperPresentation::renderGroundMesh(Engine* engine, Camera& camera) const
 {
-    if (!targets.texture)
+    if (!ground_) { return; }
+    const int tile_width = scene_.tile_width;
+    const float original_size = float(scene_.coordinate_count * tile_width * 2);
+    std::vector<float> lines;
+    auto add_segment = [&](float start, float end, int divisions)
     {
-        return;
-    }
-
-    float original_size = float(coordinate_count * tile_width * 2);
-    float texture_width = float(std::max(1, targets.texture_width));
-    float texture_height = float(std::max(1, targets.texture_height));
-    float offset_x = std::max(0.0f, (texture_width - original_size) * 0.5f);
-    float offset_y = std::max(0.0f, (texture_height - original_size) * 0.5f);
-    auto make_lines = [](float min_value, float max_value, float size)
-    {
-        std::vector<float> lines;
-        auto add_segment = [&](float start, float end, int divisions)
-        {
-            start = std::clamp(start, min_value, max_value);
-            end = std::clamp(end, min_value, max_value);
-            if (end < start) { return; }
-            for (int index = 0; index <= std::max(1, divisions); index++)
-            {
-                lines.push_back(start + (end - start) * index / std::max(1, divisions));
-            }
-        };
-        float margin = size * (1.0f - GroundMeshCenterRatio) * 0.5f;
-        int center_divisions = std::max(16, GroundMeshTargetDivisions - GroundMeshExtensionDivisionsPerSide * 2 - GroundMeshOriginalEdgeDivisionsPerSide * 2);
-        add_segment(min_value, 0, GroundMeshExtensionDivisionsPerSide);
-        add_segment(0, margin, GroundMeshOriginalEdgeDivisionsPerSide);
-        add_segment(margin, size - margin, center_divisions);
-        add_segment(size - margin, size, GroundMeshOriginalEdgeDivisionsPerSide);
-        add_segment(size, max_value, GroundMeshExtensionDivisionsPerSide);
-        std::sort(lines.begin(), lines.end());
-        lines.erase(std::unique(lines.begin(), lines.end(), [](float left, float right)
-                        {
-                            return std::abs(left - right) <= 0.25f;
-                        }),
-            lines.end());
-        return lines.size() < 2 ? std::vector<float>{ min_value, max_value } : lines;
+        for (int i = 0; i < divisions; ++i) { lines.push_back(start + (end - start) * i / divisions); }
     };
-
-    std::vector<float> x_lines = make_lines(-offset_x, texture_width - offset_x, original_size);
-    std::vector<float> y_lines = make_lines(-offset_y, texture_height - offset_y, original_size);
+    const float margin = original_size * (1.0f - GroundMeshCenterRatio) * 0.5f;
+    add_segment(0, margin, GroundMeshOriginalEdgeDivisionsPerSide);
+    add_segment(margin, original_size - margin, GroundMeshTargetDivisions - 2 * GroundMeshOriginalEdgeDivisionsPerSide);
+    add_segment(original_size - margin, original_size, GroundMeshOriginalEdgeDivisionsPerSide);
+    lines.push_back(original_size);
     float edge_fade_distance = tile_width * GroundEdgeFadeTileCount;
     float horizon_start = std::max(edge_fade_distance, original_size * GroundHorizonFadeStartRatio);
     float horizon_end = std::max(horizon_start + edge_fade_distance, original_size * GroundHorizonFadeEndRatio);
-    float radial_size = std::min(texture_width, texture_height);
-    float radial_start = radial_size * GroundRadialFadeStartRatio;
-    float radial_end = radial_size * GroundRadialFadeEndRatio;
+    float radial_start = original_size * GroundRadialFadeStartRatio;
+    float radial_end = original_size * GroundRadialFadeEndRatio;
 
     Color ambient = DayNightSystem::getInstance()->getLighting().ambient_color;
     std::vector<Pointf> world;
     std::vector<FPoint> source;
     std::vector<Color> colors;
-    world.reserve(x_lines.size() * y_lines.size());
-    source.reserve(x_lines.size() * y_lines.size());
-    colors.reserve(x_lines.size() * y_lines.size());
-    for (float y : y_lines)
+    world.reserve(lines.size() * lines.size());
+    source.reserve(lines.size() * lines.size());
+    colors.reserve(lines.size() * lines.size());
+    for (float y : lines)
     {
-        for (float x : x_lines)
+        for (float x : lines)
         {
-            float source_x = std::clamp(x + offset_x, 0.0f, texture_width);
-            float source_y = std::clamp(y + offset_y, 0.0f, texture_height);
-            float edge_distance = std::min(std::min(source_x, texture_width - source_x), std::min(source_y, texture_height - source_y));
+            float edge_distance = std::min(std::min(x, original_size - x), std::min(y, original_size - y));
             float alpha = 255.0f * PaperSky::smoothStep(0.0f, edge_fade_distance, edge_distance);
-            float center_distance = std::hypot(source_x - texture_width * 0.5f, source_y - texture_height * 0.5f);
+            float center_distance = std::hypot(x - original_size * 0.5f, y - original_size * 0.5f);
             alpha = std::min(alpha, 255.0f * (1.0f - PaperSky::smoothStep(radial_start, radial_end, center_distance)));
             world.push_back({ x, y, 0 });
-            source.push_back({ source_x, source_y });
+            source.push_back({ x * ground_->w / original_size, y * ground_->h / original_size });
             ambient.a = uint8_t(std::clamp(alpha, 0.0f, 255.0f));
             colors.push_back(ambient);
         }
@@ -499,8 +406,8 @@ void PaperPresentation::renderGroundMesh(Engine* engine, const PaperGroundTarget
         depths.push_back(depth);
     }
 
-    int columns = int(x_lines.size()) - 1;
-    int rows = int(y_lines.size()) - 1;
+    int columns = int(lines.size()) - 1;
+    int rows = int(lines.size()) - 1;
     std::vector<int> indices;
     indices.reserve(columns * rows * 6);
     for (int row = 0; row < rows; row++)
@@ -518,7 +425,7 @@ void PaperPresentation::renderGroundMesh(Engine* engine, const PaperGroundTarget
             }
         }
     }
-    engine->renderTextureMesh(targets.texture, destination, source, colors, indices, 0.25f);
+    engine->renderTextureMesh(ground_, destination, source, colors, indices, 0.25f);
 }
 
 void PaperPresentation::renderGroundOverlays(Engine* engine, Camera& camera,

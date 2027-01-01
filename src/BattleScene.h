@@ -48,6 +48,8 @@ public:
     void handlePaperCameraInput(EngineEvent& e);
 
 protected:
+    // The camera controls are calibrated in 2x pixels. Preserve that field of view at 4x.
+    static float paperCameraScale() { return TILE_W >= TILE_W_0 * 4 ? TILE_W / float(2 * TILE_W_0) : 1.0f; }
     bool usePaperPresentation() const;
     void initializePaperPresentation();
     void drawPaperPresentation();
@@ -295,5 +297,6 @@ public:
         p.y = round(((-x) / TILE_W + (y) / TILE_W) / 2);
         return p;
     }
+    Texture* classic_ground_ = nullptr;    // owned by Engine, null when drawing visible tiles
     void makeEarthTexture();
 };

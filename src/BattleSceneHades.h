@@ -46,7 +46,6 @@ protected:
     int calCoolDown(int act_type, int operation_type, Role* r);
 
     void defaultMagicEffect(AttackEffect& ae, Role* r);
-    virtual int calRolePic(Role* r, int style, int frame) override;
 
     int calMagicHurt(Role* r1, Role* r2, Magic* magic, int dis = -1) override
     {

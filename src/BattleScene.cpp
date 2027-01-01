@@ -220,7 +220,8 @@ void BattleScene::drawPaperPresentation()
 
     Pointf focus = paper_camera_follow_role_ ? paperTileCenter(paper_camera_follow_role_->X(), paper_camera_follow_role_->Y()) : paperTileCenter(select_x_, select_y_);
     paper_camera_.center = focus;
-    paper_camera_.pos = focus + Pointf{ std::cos(paper_camera_angle_) * paper_camera_distance_, std::sin(paper_camera_angle_) * paper_camera_distance_, paper_camera_height_ };
+    paper_camera_.pos = focus + paperCameraScale() * Pointf{ std::cos(paper_camera_angle_) * paper_camera_distance_,
+        std::sin(paper_camera_angle_) * paper_camera_distance_, paper_camera_height_ };
     paper_camera_.setFov(PaperSky::CameraFov);
     paper_camera_.setViewport(float(render_center_x_ * 2), float(render_center_y_ * 2));
 
@@ -463,7 +464,7 @@ void BattleScene::draw()
     bool need_change_earth_color_ = battle_cursor_->isRunning() && !acting_role_->isAuto();
 
     //一整块地面
-    auto earth_texture = Engine::getInstance()->getTexture("earth");
+    auto earth_texture = classic_ground_;
     if (earth_texture)
     {
         Color c = { 255, 255, 255, 255 };
@@ -1078,7 +1079,7 @@ int BattleScene::calMoveStep(Role* r)
 
 int BattleScene::calRolePic(Role* r, int style, int frame)
 {
-    if (r->FightFrame[style] <= 0)
+    if (style < 0 || style >= 5 || r->FightFrame[style] <= 0)
     {
         style = -1;
     }
@@ -2124,6 +2125,20 @@ void BattleScene::moveAnimation(Role* r, int x, int y)
     select_layer_.setAll(-1);
 }
 
+// 4× 图库可能由不同角色共用，空槽只保留当前朝向的待机首帧。
+static int attackStyle(const Role* role, int style, bool expedition33)
+{
+    const bool valid = style >= 0 && style < 5;
+    if (valid && role->FightFrame[style] > 0) { return style; }
+    if (Scene::TILE_W >= 4 * Scene::TILE_W_0) { return -1; }
+    if (valid && !expedition33) { return style; }
+    for (int i = 0; i < 5; ++i)
+    {
+        if (role->FightFrame[i] > 0) { return i; }
+    }
+    return -1;
+}
+
 //使用武学动画
 bool BattleScene::useMagicAnimation(Role* r, Magic* m, const std::vector<Role*>* block_roles, const std::vector<BlockCounterInfo>* counters, bool* timing_success)
 {
@@ -2152,18 +2167,8 @@ bool BattleScene::actionAnimation(Role* r, int style, int effect_id, int shake /
         //自动的情況下面向一个敌人，否则看着很奇怪
         setFaceTowardsNearest(r, true);
     }
-    if (expedition33_ && (style < 0 || style >= 5 || r->FightFrame[style] <= 0))
-    {
-        for (int i = 0; i < 5; i++)
-        {
-            if (r->FightFrame[i] > 0)
-            {
-                style = i;
-                break;
-            }
-        }
-    }
-    auto frame_count = r->FightFrame[style];
+    style = attackStyle(r, style, expedition33_);
+    int frame_count = style >= 0 ? r->FightFrame[style] : 0;
     r->ActType = style;
     //Audio::getInstance()->playASound(style);
 
@@ -2208,7 +2213,7 @@ bool BattleScene::actionAnimation(Role* r, int style, int effect_id, int shake /
         r->ActFrame++;
         if (r->ActFrame >= frame_count)
         {
-            r->ActFrame = frame_count - 1;
+            r->ActFrame = (std::max)(0, frame_count - 1);
         }
         // 如果有特效动画，抬手1帧后运行
         if (r->ActFrame == 1)
@@ -2532,30 +2537,29 @@ void BattleScene::blockAnimation(Role* attacker, const std::vector<Role*>& roles
     }
     tex->load();
     Audio::getInstance()->playASound(10);
+    for (auto r : valid_roles)
+    {
+        int style = -1;
+        if (TILE_W >= 4 * TILE_W_0)
+        {
+            for (const auto& counter : counters)
+            {
+                if (counter.role == r && counter.magic)
+                {
+                    style = counter.magic->MagicType;
+                    break;
+                }
+            }
+        }
+        r->ActType = attackStyle(r, style, true);
+        r->FaceTowards = calTowards(r->X(), r->Y(), attacker->X(), attacker->Y());
+    }
     int total_frames = 16;
     for (int frame = 0; frame < total_frames; frame++)
     {
         for (auto r : valid_roles)
         {
-            int act_type = -1;
-            for (int i = 0; i < 5; i++)
-            {
-                if (r->FightFrame[i] > 0)
-                {
-                    act_type = i;
-                    break;
-                }
-            }
-            r->ActType = act_type;
-            if (act_type >= 0)
-            {
-                r->ActFrame = frame % r->FightFrame[act_type];
-            }
-            else
-            {
-                r->ActFrame = 0;
-            }
-            r->FaceTowards = calTowards(r->X(), r->Y(), attacker->X(), attacker->Y());
+            r->ActFrame = r->ActType < 0 ? 0 : frame % r->FightFrame[r->ActType];
         }
         block_light_overlay_ = { valid_roles, frame, total_frames };
         drawAndPresent(1);
@@ -2694,19 +2698,7 @@ void BattleScene::attackTimingSuccessAnimation(Role* attacker, Magic* magic, con
         }
     } offset_guard{ this };
 
-    int act_type = magic->MagicType;
-    if (act_type < 0 || act_type >= 5 || attacker->FightFrame[act_type] <= 0)
-    {
-        act_type = -1;
-        for (int i = 0; i < 5; i++)
-        {
-            if (attacker->FightFrame[i] > 0)
-            {
-                act_type = i;
-                break;
-            }
-        }
-    }
+    int act_type = attackStyle(attacker, magic->MagicType, true);
     attacker->ActType = act_type;
     if (!valid_roles.empty())
     {
@@ -3525,7 +3517,12 @@ void BattleScene::sendAction(Role* r)
 
 void BattleScene::makeEarthTexture()
 {
+    // A 64x64 map at 4x needs a 9216x4608 target, above many GPUs' limits.
+    classic_ground_ = nullptr;
+    if (TILE_W >= 4 * TILE_W_0) { return; }
     Engine::getInstance()->createRenderedTexture("earth", COORD_COUNT * TILE_W * 2, COORD_COUNT * TILE_H * 2);
+    classic_ground_ = Engine::getInstance()->getTexture("earth");
+    if (!classic_ground_) { return; }
     Engine::getInstance()->setRenderTarget("earth");
     Engine::getInstance()->fillColor({ 0, 0, 0, 255 }, 0, 0, COORD_COUNT * TILE_W * 2, COORD_COUNT * TILE_H * 2);
 
