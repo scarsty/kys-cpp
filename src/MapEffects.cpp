@@ -73,19 +73,10 @@ Preferences readPreferences()
 struct Bank
 {
     fx::SpriteGroup sprites;
-    // Most numbered files use the pack's record directly. Only host-specific
-    // offsets, missing metadata and animations need mutable storage.
+    // Extra IDs and host-specific physical offsets may have no matching record.
     std::deque<fx::HdRecord> overrides;
-    struct Sequence
-    {
-        int id, count, frame;
-        fx::HdRecord* record;
-        std::string prefix, extension;
-    };
-    std::vector<Sequence> sequences;
-    uint64_t lastTick = 0;
 
-    void load(fx::HdPack& art, fx::MapKind kind, const std::string& directory, uint64_t tick)
+    void load(fx::HdPack& art, fx::MapKind kind, const std::string& directory)
     {
         if (!sprites.empty()) { return; }
         auto group = TextureManager::getInstance()->getTextureGroup(directory);
@@ -100,9 +91,10 @@ struct Bank
             const auto* meta = art.numberedTile(kind, id);
             const int x = logicalOffset(texture->dx);
             const int y = logicalOffset(texture->dy);
-            auto path = prefix + std::to_string(id);
-            if (meta && !texture->numbered_frames && meta->scale == scale && meta->x == x && meta->y == y
-                && meta->image == path + ext)
+            const unsigned frames = texture->numbered_frames;
+            auto image = prefix + std::to_string(id) + (frames ? "_0" : "") + ext;
+            if (meta && meta->animationFrames == frames && meta->scale == scale
+                && meta->x == x && meta->y == y && meta->image == image)
             {
                 sprites[id].hd = meta;
                 continue;
@@ -115,36 +107,9 @@ struct Bank
             // Convert one-based physical offsets to zero-based logical pivots.
             record.x = x;
             record.y = y;
-            if (int n = texture->numbered_frames)
-            {
-                int frame = int(tick % n);
-                if (n > 1) { sequences.push_back({ id, n, frame, &record, path + "_", ext }); }
-                path += "_" + std::to_string(frame);
-                // A missing base image cannot supply dimensions or a variation grid.
-                record.width = record.height = 0;
-                record.grid.clear();
-            }
-            record.image = path + ext;
+            record.image = std::move(image);
+            record.animationFrames = frames;
             sprites[id].hd = &record;
-        }
-    }
-
-    void animate(fx::Renderer& scroll, uint64_t tick)
-    {
-        if (tick == lastTick) { return; }
-        lastTick = tick;
-        bool changed = false;
-        for (const auto& seq : sequences)
-        {
-            if (int(tick % seq.count) != seq.frame && scroll.usesSprite(sprites[seq.id])) { changed = true; break; }
-        }
-        if (!changed) { return; }
-        // Join any in-flight page before changing the frame its records point to.
-        scroll.reset();
-        for (auto& seq : sequences)
-        {
-            seq.frame = int(tick % seq.count);
-            seq.record->image = seq.prefix + std::to_string(seq.frame) + seq.extension;
         }
     }
 };
@@ -220,9 +185,7 @@ struct View
         const int density = (w <= width * 2 && h <= height * 2) || scroll.reduceTerrainDensity() ? 2 : 4;
         art.setDensity(density);
         art.trim();
-        const auto tick = options.fixedTime.value_or(SDL_GetTicks()) / 100;
-        bank.load(art, kind, directory, tick);
-        bank.animate(scroll, tick);
+        bank.load(art, kind, directory);
         return density;
     }
 
