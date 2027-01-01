@@ -111,6 +111,7 @@ int Engine::init(void* handle /*= nullptr*/, int handle_type /*= 0*/, int maximi
         return 0;
     }
     inited_ = true;
+    hd_tiles_ = GameUtil::getInstance()->getInt("game", "tile_scale", 1) == 4;
     texture_top_left_highlight_enabled_ = GameUtil::getInstance()->getInt("game", "texture_top_left_highlight", 1) != 0;
 
 #ifdef __EMSCRIPTEN__
@@ -196,6 +197,8 @@ int Engine::init(void* handle /*= nullptr*/, int handle_type /*= 0*/, int maximi
             }
         }
 #ifdef _WIN32
+        // 4× 地图频繁更新局部纹理，优先使用 D3D11，配置指定的驱动仍排在前面。
+        if (hd_tiles_) { add_renderer_candidate("direct3d11"); }
         add_renderer_candidate("direct3d12");
         add_renderer_candidate("direct3d");
 #else
@@ -442,14 +445,7 @@ bool Engine::resizeRenderTexturesToWindow()
         newUiH = std::max(baseUiH, static_cast<int>(std::round(baseUiW / windowAspect)));
     }
     bool resized = false;
-    if (newUiW != ui_w_ || newUiH != ui_h_)
-    {
-        ui_w_ = newUiW;
-        ui_h_ = newUiH;
-        createMainTexture(SDL_PixelFormat(0), TEXTUREACCESS_TARGET, ui_w_, ui_h_);
-        resized = true;
-    }
-
+    int mainW = newUiW, mainH = newUiH;
     auto sceneTexture = tex_map_.find("scene");
     if (sceneTexture != tex_map_.end() && sceneTexture->second)
     {
@@ -463,6 +459,21 @@ bool Engine::resizeRenderTexturesToWindow()
             createAssistTexture("scene", newSceneW, newSceneH);
             resized = true;
         }
+        // 4× 地图和天气按窗口像素绘制，最高到场景分辨率。UIRenderer 单独缩放菜单。
+        if (hd_tiles_ && sceneTexture->second)
+        {
+            mainW = std::max(newUiW, std::min(windowW, sceneTexture->second->w));
+            mainH = std::max(newUiH, std::min(windowH, sceneTexture->second->h));
+        }
+    }
+
+    if (newUiW != ui_w_ || newUiH != ui_h_ || tex_->w != mainW || tex_->h != mainH)
+    {
+        ui_w_ = newUiW;
+        ui_h_ = newUiH;
+        createMainTexture(SDL_PIXELFORMAT_UNKNOWN, TEXTUREACCESS_TARGET, mainW, mainH);
+        setRenderMainTexture();
+        return true;
     }
 
     setPresentPosition(tex_);

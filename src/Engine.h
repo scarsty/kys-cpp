@@ -284,6 +284,7 @@ private:
     Rect rect_;
     bool full_screen_ = false;
     bool keep_ratio_ = true;
+    bool hd_tiles_ = false;
     bool texture_top_left_highlight_enabled_ = true;
 
     int ui_w_ = 1024, ui_h_ = 640;

@@ -154,7 +154,7 @@ int capture(int argc, char** argv)
         {
             SubMapInfo map{};
             readInitialScene(id, map);
-            drawn = scene(map, id, { x, y, actor }, x, y, map.BuildingHeight(x, y));
+            drawn = scene(map, id, { x, y, actor }, { x, y });
         }
         else { drawn = drawBattle(id, x, y); }
         if (!drawn) { throw std::runtime_error("Map could not be rendered"); }

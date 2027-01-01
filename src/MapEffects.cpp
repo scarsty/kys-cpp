@@ -182,7 +182,8 @@ struct View
             throw fx::Error(fx::ErrorCode::RenderFailed, SDL_GetError());
         }
         target.output = { 0, 0, float(w), float(h) };
-        const int density = (w <= width * 2 && h <= height * 2) || scroll.reduceTerrainDensity() ? 2 : 4;
+        const int density = scroll.reduceTerrainDensity() ? 2
+            : fx::terrainDensity({ w, h }, { width, height }, target.maxTextureSide());
         art.setDensity(density);
         art.trim();
         bank.load(art, kind, directory);
@@ -202,12 +203,14 @@ struct View
         return art.sample(record);
     }
 
+    int actorY(int y) const { return int(std::lround((y - target.output.y) / scale)); }
+
     fx::SpriteDraw actor(int x, int y)
     {
         fx::SpriteDraw draw;
         if (!scroll.bindBattleDepth(draw)) { return draw; }
         draw.x = int(std::lround((x - target.output.x) / scale));
-        draw.y = int(std::lround((y - target.output.y) / scale));
+        draw.y = actorY(y);
         draw.clip = { 0, 0, viewWidth, viewHeight };
         auto [i, j] = fx::iso::cell((x - battleOrigin.x) / scale, (y - battleOrigin.y) / scale);
         draw.depth = fx::scene::depth(i, j);
@@ -257,6 +260,11 @@ bool available()
 bool enabled()
 {
     return available() && GameUtil::getInstance()->getInt("game", "dragon_environment", 1) != 0;
+}
+
+Point groundCenter()
+{
+    return { fx::iso::groundCenterX * scale, fx::iso::groundCenterY * scale };
 }
 
 SDL_Point travelSize(int baseWidth)
@@ -323,7 +331,7 @@ bool world(Camera camera)
     });
 }
 
-bool scene(SubMapInfo& map, int id, Camera camera, int playerX, int playerY, int elevation)
+bool scene(SubMapInfo& map, int id, Camera camera, Point player, Point destination, double progress)
 {
     static_assert(SUBMAP_COORD_COUNT == fx::scene::side && SUBMAP_LAYER_COUNT == int(fx::scene::PlaneCount));
     return render([&](View& r)
@@ -352,13 +360,20 @@ bool scene(SubMapInfo& map, int id, Camera camera, int playerX, int playerY, int
         }
         r.terrain.updateEvents(r.smap.sprites, r.events);
         std::optional<fx::Point> actor;
-        if (camera.image < 0 || playerX != camera.x || playerY != camera.y)
+        if (camera.image < 0 || player.x != camera.x || player.y != camera.y)
         {
-            actor = fx::Point{ playerY, playerX };
+            actor = fx::Point{ player.y, player.x };
+        }
+        int depth = fx::scene::depth(player.y, player.x);
+        int elevation = map.BuildingHeight(player.x, player.y);
+        if (progress > 0)
+        {
+            depth = int(std::lround(std::lerp(depth, fx::scene::depth(destination.y, destination.x), progress)));
+            elevation = int(std::lround(std::lerp(elevation, map.BuildingHeight(destination.x, destination.y), progress)));
         }
         return r.scroll.drawScene({ r.terrain, r.palette }, r.context(r.smap),
             { camera.y, camera.x, w, h, density, shift(camera) },
-            { camera.image, fx::scene::depth(playerY, playerX), elevation, actor }) == fx::DrawResult::Ready;
+            { camera.image, depth, elevation, actor }) == fx::DrawResult::Ready;
     });
 }
 
@@ -401,12 +416,12 @@ bool hasContactShadow(const TextureWarpper* texture)
     return render([&](View& view) { return SpriteMetadata::fighterFeet(*texture, view.fighter(*texture)) != nullptr; });
 }
 
-bool drawFighter(const TextureWarpper* texture, int x, int y, const TextureRenderInfo& info)
+bool drawFighter(const TextureWarpper* texture, int x, float groundY, const TextureRenderInfo& info, float elevation)
 {
     if (!renderer || renderer->layout != -2 || info.angle != 0 || !texture || !texture->numbered) { return false; }
     return render([&](View& view)
     {
-        auto actor = view.actor(x, y);
+        auto actor = view.actor(x, int(groundY));
         if (!actor.blocks) { return false; }
         actor.hd = view.fighter(*texture);
         if (!actor.hd.image) { return false; }
@@ -417,6 +432,8 @@ bool drawFighter(const TextureWarpper* texture, int x, int y, const TextureRende
         {
             view.scroll.addBattleFighter(actor, *feet);
         }
+        // 遮挡和脚下的影子按地面位置计算，只有人物贴图随跳跃抬高。
+        if (elevation != 0) { actor.y = view.actorY(int(groundY - elevation)); }
         view.target.drawFighter(actor, info.c, info.alpha);
         return true;
     });

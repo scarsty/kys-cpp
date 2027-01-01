@@ -117,11 +117,9 @@ void SubScene::draw()
     {
         Engine::getInstance()->setRenderMainTexture();
         man_pic_ = force_man_pic_ == -1 ? calManPic() : force_man_pic_;
-        double rise = submap_info_->BuildingHeight(man_x_, man_y_);
-        if (walking_) { rise += (submap_info_->BuildingHeight(walk_to_.x, walk_to_.y) - rise) * walk_progress_; }
         map_effects_drawn_ = MapEffects::scene(*submap_info_, submap_id_,
             { view_x_, view_y_, man_pic_ > 0 ? man_pic_ : -1, walking_ ? getWalkOffset() : Point{} },
-            man_x_, man_y_, int(std::lround(rise)));
+            { man_x_, man_y_ }, walk_to_, walking_ ? walk_progress_ : 0);
     }
     Weather::getInstance()->setRenderedByMap(map_effects_drawn_);
     if (map_effects_drawn_)
