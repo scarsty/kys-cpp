@@ -98,3 +98,28 @@ test('at most six speculative requests start before the first one completes', as
   assert.equal(queue.length, 9);
   assert.equal(game.artworkReady(file(17)), true);
 });
+
+test('a queued prediction cannot race a foreground retry', async () => {
+  const queue = [], caches = [];
+  const game = await install(7, (url, {cache}) => {
+    if (!url.endsWith('/6.pack')) return new Promise(resolve => queue.push(resolve));
+    caches.push(cache);
+    if (caches.length === 1) return new Response('', {status: 503});
+    return new Response(gzipSync(Buffer.from([7, 8])));
+  });
+  let retry;
+  const failed = new Promise(resolve => {
+    game.showLoading = (_, __, resume) => {
+      if (resume) { retry = resume; resolve(); }
+    };
+  });
+  game.prefetchArtwork(Array.from({length: 7}, (_, i) => file(i * 2)).join('\n'));
+  const reading = game.read(file(12));
+  await failed;
+  for (const finish of queue) finish(new Response('', {status: 503}));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(caches, ['force-cache']);
+  retry();
+  assert.deepEqual([...await reading], [7]);
+  assert.deepEqual(caches, ['force-cache', 'reload']);
+});

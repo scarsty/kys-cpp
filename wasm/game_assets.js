@@ -87,7 +87,7 @@ Module['installGameAssets'] = async function () {
     while (active < 6 && pending.size) {
       const bundle = pending.values().next().value;
       pending.delete(bundle);
-      if (bundle.request || bundle.loaded) continue;
+      if (bundle === waiting || bundle.request || bundle.loaded) continue;
       ++active;
       fetchOnce(bundle).catch(() => {}).finally(() => { --active; pump(); });
     }
