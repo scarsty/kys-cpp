@@ -14,6 +14,7 @@ namespace MapEffects
 bool available();
 bool enabled();
 SDL_Point travelSize(int baseWidth);
+Point groundCenter();
 void setWorld(MapSquareInt& ground, MapSquareInt& surface, MapSquareInt& buildings, MapSquareInt& x, MapSquareInt& y);
 struct Camera
 {
@@ -21,11 +22,11 @@ struct Camera
     Point shift{}; // interpolated camera translation in KYS-CPP's 4x pixels
 };
 bool world(Camera camera);
-bool scene(SubMapInfo& map, int id, Camera camera, int playerX, int playerY, int elevation);
+bool scene(SubMapInfo& map, int id, Camera camera, Point player, Point destination = {}, double progress = 0);
 bool battle(MapSquareInt& ground, MapSquareInt& buildings, int x, int y, std::optional<Point> origin);
 bool hasContactShadow(const TextureWarpper* texture);
 void effect(const kys::map_effects::EffectAccent& accent, int x, int y, int alpha);
-bool drawFighter(const TextureWarpper* texture, int x, int y, const TextureRenderInfo& info);
+bool drawFighter(const TextureWarpper* texture, int x, float groundY, const TextureRenderInfo& info, float elevation = 0);
 void captureDevice(SDL_Renderer* device);
 int capture(int argc, char** argv);
 void readInitialScene(int id, SubMapInfo& map);

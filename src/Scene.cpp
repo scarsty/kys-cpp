@@ -472,14 +472,10 @@ Point Scene::getMousePosition(int mouse_x, int mouse_y, int view_x, int view_y)
     Engine::getInstance()->getUISize(w, h);
     double mouse_x1 = mouse_x * render_center_x_ * 2.0 / w;
     double mouse_y1 = mouse_y * render_center_y_ * 2.0 / h;
-    if (map_effects_drawn_)
-    {
-        mouse_x1 -= 4;
-        mouse_y1 -= 4;
-    }
-
-    //mouse_x1 += TILE_W;
-    mouse_y1 += TILE_H * 2;
+    // 从菱形中心换算到上顶点，和移动、攻击范围的高亮使用同一基准。
+    const auto center = map_effects_drawn_ ? MapEffects::groundCenter() : Point{ 0, -TILE_H };
+    mouse_x1 -= center.x;
+    mouse_y1 += TILE_H - center.y;
 
     Point p;
     p.x = ((mouse_x1 - render_center_x_) / TILE_W + (mouse_y1 - render_center_y_) / TILE_H) / 2 + view_x;

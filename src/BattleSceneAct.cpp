@@ -211,7 +211,7 @@ void BattleSceneAct::drawClassicPresentation()
             TextureRenderInfo info{ d.color, d.alpha, scaley, 1, double(d.rot), d.white, color_v, brightness_v };
             int x = d.p.x, y = d.p.y / 2 - d.p.z;
             if (d.is_effect) { SpriteMetadata::effect(d.texture, x, y, d.alpha); }
-            if (!enhanced || d.is_effect || !MapEffects::drawFighter(d.texture, x, y, info))
+            if (!enhanced || d.is_effect || !MapEffects::drawFighter(d.texture, x, d.p.y / 2, info, d.p.z))
             {
                 TextureManager::getInstance()->renderTexture(d.texture, x, y, info);
             }

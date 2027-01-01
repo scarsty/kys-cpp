@@ -479,6 +479,8 @@ void BattleScene::draw()
     auto earth_texture = classic_ground_;
     auto origin = getPositionOnRender(0, 0, man_x_, man_y_);
     const bool enhanced = MapEffects::battle(earth_layer_, building_layer_, man_x_, man_y_, Point{ origin.x + x_, origin.y + y_ });
+    map_effects_drawn_ = enhanced;
+    const auto center = MapEffects::groundCenter();
     if (enhanced && need_change_earth_color_)
     {
         Engine::getInstance()->fillColor({ 0, 0, 0, 90 }, 0, 0, -1, -1);
@@ -567,7 +569,7 @@ void BattleScene::draw()
                     {
                         // Keep the actual lit tile, including its wet surface,
                         // under the turn-based movement and target highlights.
-                        const float x = float(p.x + 4), y = float(p.y - TILE_H + 8);
+                        const float x = float(p.x + center.x), y = float(p.y + center.y);
                         const float dx = float(TILE_W), dy = float(TILE_H);
                         const SDL_FColor tint = color.r == 128 ? SDL_FColor{ .4f, .88f, 1, .25f }
                             : color.r == 192 ? SDL_FColor{ 1, .4f, .22f, .45f } : SDL_FColor{ 1, .87f, .44f, .65f };
