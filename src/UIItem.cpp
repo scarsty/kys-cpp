@@ -1,5 +1,6 @@
 ﻿#include "UIItem.h"
 #include "Event.h"
+#include "DragonArt.h"
 #include "Font.h"
 #include "GameUtil.h"
 #include "MainScene.h"
@@ -466,7 +467,7 @@ void UIItem::showItemProperty(Item* item)
     {
         if (user_role)
         {
-            TextureManager::getInstance()->renderTexture("head", user_role->HeadID, x_ + 520, y_ + 355, { { 255, 255, 255, 255 }, 255, 0.35, 0.35 });
+            TextureManager::getInstance()->renderTexture(DragonArt::portrait(user_role->ID, user_role->HeadID), x_ + 520, y_ + 355, { { 255, 255, 255, 255 }, 255, 0.35, 0.35 });
             Font::getInstance()->draw(user_role->Name, 18, x_ + 570, y_ + 370, { 255, 255, 255, 255 });
             Font::getInstance()->draw("正在使用", 18, x_ + 570, y_ + 390, { 255, 215, 0, 255 });
         }

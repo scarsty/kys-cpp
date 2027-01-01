@@ -1,6 +1,7 @@
 ﻿#include "Application.h"
 #include "Audio.h"
 #include "DayNightSystem.h"
+#include "DragonMaps.h"
 #include "Engine.h"
 #include "Event.h"
 #include "Font.h"
@@ -19,7 +20,7 @@ Application::~Application()
 {
 }
 
-int Application::run()
+int Application::run(bool showcase)
 {
 #ifdef __ANDROID__
     // 首次运行时将 assets/game.zip 解压到默认游戏目录，引擎初始化前完成。
@@ -71,8 +72,15 @@ int Application::run()
     config();
 
     RunNode::addIntoDrawTop(DayNightSystem::getInstance());
+    if (showcase)
+    {
+        const int result = DragonMaps::showcase();
+        DragonMaps::shutdown();
+        return result;
+    }
     auto s = std::make_shared<TitleScene>();    //开始界面
     s->run();
+    DragonMaps::shutdown();
 
     return 0;
 }

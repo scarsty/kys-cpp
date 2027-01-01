@@ -9,6 +9,7 @@ private:
     SubScene();
 public:
     SubScene(int id);
+    SubScene(int id, SubMapInfo& preview);
     virtual ~SubScene();
 
     int view_x_ = 0, view_y_ = 0;

@@ -1,6 +1,7 @@
 ﻿#include "UIConfig.h"
 
 #include "Audio.h"
+#include "DragonMaps.h"
 #include "Engine.h"
 #include "Font.h"
 #include "GameUtil.h"
@@ -8,6 +9,14 @@
 #include "TextureManager.h"
 
 #include <algorithm>
+
+namespace
+{
+bool needsDragon(const std::string& key)
+{
+    return key == "dragon_weather" || key == "dragon_reflections" || key == "dragon_details";
+}
+}
 
 int UIConfig::clampIndex(int value, int count)
 {
@@ -30,6 +39,7 @@ std::vector<std::string> UIConfig::createVolumeOptions()
 
 UIConfig::UIConfig()
 {
+    if (DragonMaps::available()) { row_gap_ = 30; }
     auto volume_options = createVolumeOptions();
     addOption("音樂音量", "music", "volume", volume_options);
     addOption("戰鬥音效", "music", "volumewav", volume_options);
@@ -42,11 +52,19 @@ UIConfig::UIConfig()
     addOption("文字顯示", "game", "simplified_chinese", { "繁體", "簡體" });
     addOption("手柄震動", "game", "controller_rumble", { "關閉", "開啟" });
     addOption("虛擬手柄", "game", "use_virtual_stick", { "關閉", "開啟" });
-    addOption("時間系統", "game", "time_mode", { "變化", "正午", "子夜" });
+    if (DragonMaps::available())
+    {
+        addOption("環境效果", "game", "dragon_environment", { "經典", "蒼龍" });
+        addOption("光照", "game", "time_mode", { "循環", "白天", "夜晚", "黃昏" });
+        addOption("天氣", "game", "dragon_weather", { "自動", "晴天", "雨天", "雷雨", "雪天", "薄霧", "沙塵" });
+        addOption("水面倒影", "game", "dragon_reflections", { "關閉", "開啟" });
+        addOption("環境細節", "game", "dragon_details", { "關閉", "開啟" });
+    }
+    else { addOption("時間系統", "game", "time_mode", { "變化", "正午", "子夜" }); }
     addOption("貼圖左上高光", "game", "texture_top_left_highlight", { "關閉", "開啟" });
     addOption("全屏", "game", "fullscreen", { "關閉", "開啟" });
 
-    const int button_y = int(items_.size()) * ROW_GAP + BUTTON_TOP_GAP;
+    const int button_y = int(items_.size()) * row_gap_ + BUTTON_TOP_GAP;
     button_ok_ = std::make_shared<Button>();
     button_ok_->setFontSize(24);
     button_ok_->setText("確認");
@@ -82,7 +100,7 @@ void UIConfig::addOption(const std::string& label, const std::string& section, c
     item.row->setHaveBox(false);
     item.row->setTextColor({ 48, 32, 16, 255 }, { 255, 255, 255, 255 }, { 255, 255, 255, 255 });
     item.row->setSize(ROW_WIDTH, ROW_HEIGHT);
-    addChild(item.row, 0, int(items_.size()) * ROW_GAP);
+    addChild(item.row, 0, int(items_.size()) * row_gap_);
 
     auto button_left = std::make_shared<Button>();
     button_left->setTexture("title", 104);
@@ -114,6 +132,10 @@ void UIConfig::loadConfig()
     for (auto& item : items_)
     {
         int default_value = item.section == "game" && item.key == "texture_top_left_highlight" ? 1 : 0;
+        if (item.key == "dragon_environment" || item.key == "dragon_reflections" || item.key == "dragon_details")
+        {
+            default_value = 1;
+        }
         if (item.section == "game" && item.key == "smooth_walking") { default_value = 2; }
         if (item.section == "game" && item.key == "time_mode")
         {
@@ -156,8 +178,13 @@ void UIConfig::loadConfig()
 void UIConfig::saveConfig()
 {
     auto game = GameUtil::getInstance();
+    bool updateMap = false;
     for (const auto& item : items_)
     {
+        if (item.value != item.initial_value && (item.key == "time_mode" || item.key.starts_with("dragon_")))
+        {
+            updateMap = true;
+        }
         int value = item.value;
         if (item.section == "music" && (item.key == "volume" || item.key == "volumewav"))
         {
@@ -193,6 +220,7 @@ void UIConfig::saveConfig()
             RunNode::setUseVirtualStick(value);
         }
     }
+    if (updateMap) { DragonMaps::configure(); }
 }
 
 void UIConfig::refreshTexts()
@@ -210,6 +238,12 @@ void UIConfig::changeOption(int index, int delta)
         return;
     }
     auto& item = items_[index];
+    if (needsDragon(item.key))
+    {
+        // Keep the same behaviour as the map shortcuts. Cancel still
+        // discards both edits, including the pending switch from classic.
+        if (auto mode = findOption("game", "dragon_environment")) { mode->value = 1; }
+    }
     item.value += delta;
     if (item.value < 0)
     {
@@ -228,6 +262,7 @@ bool UIConfig::isConfigItemActive() const
 
 void UIConfig::draw()
 {
+    auto mode = findOption("game", "dragon_environment");
     for (int i = 0; i < items_.size(); i++)
     {
         auto& item = items_[i];
@@ -244,7 +279,14 @@ void UIConfig::draw()
         TextureManager::getInstance()->renderTexture("title", 126, rect.x, rect.y, { { 255, 255, 255, 255 }, alpha }, rect.w, rect.h);
 
         Color value_color = item.row->getState() == NodeNormal ? Color{ 48, 32, 16, 255 } : Color{ 255, 255, 255, 255 };
-        Font::getInstance()->draw(value, 24, row_x + value_x, row_y, value_color, 255);
+        if (mode)
+        {
+            const char* key = item.key == "dragon_environment" ? "\\" : item.key == "time_mode" ? "["
+                : item.key == "dragon_weather" ? "]" : nullptr;
+            if (key) { Font::getInstance()->draw(key, 20, row_x + 122, row_y + 2, value_color, 224); }
+        }
+        const bool inactive = mode && !mode->value && needsDragon(item.key);
+        Font::getInstance()->draw(value, 24, row_x + value_x, row_y, value_color, inactive ? 125 : 255);
     }
 }
 

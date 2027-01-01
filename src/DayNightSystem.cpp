@@ -1,6 +1,7 @@
 #include "DayNightSystem.h"
 
 #include "GameUtil.h"
+#include "DragonMaps.h"
 #include "Random.h"
 
 #include <algorithm>
@@ -69,6 +70,12 @@ float DayNightSystem::getTimeOfDay() const
     int mode = timeMode();
     if (mode == 1) { return 0.5f; }
     if (mode == 2) { return 0.0f; }
+    if (mode == 3) { return 0.75f; }
+    if (DragonMaps::enabled())
+    {
+        // Dragon's 12 minute sunlight loop, with noon at angle zero.
+        return std::fmod(float(SDL_GetTicks() % 720000) / 720000.f + .5f - 1.1f / (2.f * float(M_PI)), 1.f);
+    }
     return time_of_day_ < 0.0f ? 0.5f : time_of_day_;
 }
 

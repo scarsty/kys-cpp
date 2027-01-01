@@ -64,6 +64,6 @@ protected:
     bool handleFrameStart() override;
     void stopWalking();
     void openGameMenu();
-    virtual bool usesSmoothWalking() const { return true; }
+    bool usesSmoothWalking() const override { return true; }
 
 };
