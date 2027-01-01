@@ -74,6 +74,7 @@ def stage_art(kit, game):
 def stage_extras(base, game):
     added = 0
     for group in ("item", "head"):
+        (game / group).mkdir(parents=True, exist_ok=True)
         for image in (base / group).glob("*.webp"):
             if image.stem.isdigit() and not (game / group / image.name).exists():
                 shutil.copyfile(image, game / group / image.name)

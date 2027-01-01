@@ -7,6 +7,8 @@ class SubScene : public Scene
 {
 private:
     SubScene();
+    MapSquareInt ground_border_;
+    void prepareGroundBorder();
 public:
     SubScene(int id);
     virtual ~SubScene();

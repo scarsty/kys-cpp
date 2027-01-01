@@ -3,7 +3,6 @@
 #include "BattleScene.h"
 #include "Console.h"
 #include "DayNightSystem.h"
-#include "dragon/kys_ground.h"
 #include "Event.h"
 #include "Fade.h"
 #include "Font.h"
@@ -16,7 +15,6 @@
 #include "Weather.h"
 #include <algorithm>
 #include <cmath>
-#include <cstring>
 #include <format>
 
 SubScene::SubScene()
@@ -49,9 +47,56 @@ void SubScene::setID(int id)
         return;
     }
     //submap_info_->ID = submap_id_;    //这句是修正存档中可能存在的错误
+    prepareGroundBorder();
     exit_music_ = submap_info_->ExitMusic;
     Audio::getInstance()->playMusic(submap_info_->EntranceMusic);
     LOG("Sub Scene {}, {}\n", submap_id_, submap_info_->Name);
+}
+
+// 4 倍图的可视区域可能超出地图。只补绘制用的地面，保留地道和洞穴外的黑边。
+void SubScene::prepareGroundBorder()
+{
+    if (TILE_W != 4 * TILE_W_0) { return; }
+    const int last = COORD_COUNT - 1;
+    ground_border_.resize(COORD_COUNT);
+    std::vector<Point> queue;
+    queue.reserve(COORD_COUNT * COORD_COUNT);
+    bool reaches_edge = false;
+    int covered = 0;
+    for (int y = 0; y <= last; ++y)
+    {
+        for (int x = 0; x <= last; ++x)
+        {
+            auto ground = submap_info_->Earth(x, y);
+            ground_border_.data(x, y) = ground;
+            if (ground > 0)
+            {
+                reaches_edge |= x == 0 || x == last || y == 0 || y == last;
+                if (submap_info_->Building(x, y) <= 1) { queue.push_back({ x, y }); }
+            }
+            else if (submap_info_->Building(x, y) > 1) { ++covered; }
+        }
+    }
+    const int half = COORD_COUNT * COORD_COUNT / 2;
+    if (covered > half || (!reaches_edge && int(queue.size()) < half))
+    {
+        ground_border_.resize(0);
+        return;
+    }
+
+    // 从最近的地块向空白处延伸。地图和存档始终读取原来的图号。
+    for (size_t i = 0; i < queue.size(); ++i)
+    {
+        Point p = queue[i];
+        for (int dir = 0; dir < 4; ++dir)
+        {
+            int x, y;
+            getTowardsPosition(p.x, p.y, dir, &x, &y);
+            if (isOutLine(x, y) || ground_border_.data(x, y) > 0) { continue; }
+            ground_border_.data(x, y) = ground_border_.data(p.x, p.y);
+            queue.push_back({ x, y });
+        }
+    }
 }
 
 void SubScene::draw()
@@ -102,19 +147,7 @@ void SubScene::draw()
     }
     else
     {
-        // In a wider 4x view, extend only the visual ground on open maps.
-        // The scene's original bounds still govern walking and events.
-        kysppc::scene::Grid extended;
-        bool open = false;
-        if (TILE_W == 4 * TILE_W_0)
-        {
-            kysppc::battle::Terrain base;
-            for (int layer = 0; layer < 2; ++layer)
-            {
-                std::memcpy(base[layer], &submap_info_->LayerData(layer, 0, 0), sizeof(base[layer]));
-            }
-            open = kysppc::expandGroundTiles(base, extended, true) == kysppc::GroundMode::Open;
-        }
+        bool open = ground_border_.size() > 0;
         //#ifndef _DEBUG
         for (int sum = -view_sum_region_; sum <= view_sum_region_ + 15; sum++)
         {
@@ -125,11 +158,15 @@ void SubScene::draw()
                 auto p = getWalkingPositionOnRender(ix, iy, view_x_, view_y_);
                 p.x += x_;
                 p.y += y_;
-                if (open || !isOutLine(ix, iy))
+                bool outside = isOutLine(ix, iy);
+                if (open || !outside)
                 {
-                    int h = isOutLine(ix, iy) ? 0 : submap_info_->BuildingHeight(ix, iy);
-                    int num = open ? extended[std::clamp(iy, 0, COORD_COUNT - 1)][std::clamp(ix, 0, COORD_COUNT - 1)] / 2
-                                   : submap_info_->Earth(ix, iy) / 2;
+                    int h = outside ? 0 : submap_info_->BuildingHeight(ix, iy);
+                    int num = outside ? 0 : submap_info_->Earth(ix, iy) / 2;
+                    if (open && num <= 0)
+                    {
+                        num = ground_border_.data(std::clamp(ix, 0, COORD_COUNT - 1), std::clamp(iy, 0, COORD_COUNT - 1)) / 2;
+                    }
                     //低高度地面
                     if (num > 0 && h <= 2)
                     {

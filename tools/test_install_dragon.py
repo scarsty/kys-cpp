@@ -30,6 +30,8 @@ class InstallTest(unittest.TestCase):
             (base / "save/2.zip").write_bytes(b"private save")
             (base / "resource/smap-earth.zip").touch()
             (base / "resource/war.sta").write_bytes(b"mod")
+            for group in ("head", "item"):
+                (base / f"resource/{group}/1.webp").write_bytes(image((32, 32)))
             for bank in ("smap", "mmap"):
                 with ZipFile(base / f"resource/{bank}.zip", "w") as z:
                     z.writestr("0.png", image((72, 36), "PNG"))
@@ -51,6 +53,9 @@ class InstallTest(unittest.TestCase):
             self.assertIn("tile_scale = 4", (game / "config/kysmod.ini").read_text())
             self.assertEqual((game / "resource/war.sta").read_bytes(), b"mod")
             self.assertFalse((game / "resource/smap-earth.zip").exists())
+            for bank in ("head", "item"):
+                icon = Path("resource") / bank / "1.webp"
+                self.assertEqual((game / icon).read_bytes(), (base / icon).read_bytes())
             group = game / "resource/smap"
             self.assertEqual((group / "0.webp").read_bytes(), tile)
             with Image.open(group / "8_1.webp") as sprite:
