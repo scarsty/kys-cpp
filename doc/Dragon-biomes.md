@@ -36,11 +36,10 @@
 
 | 编号图，路径相对于 `resource/` | `biomes/biome.json` 的绑定 |
 | --- | --- |
-| `smap/154.webp` | `scene` 中 `id = 154` |
+| `smap/154.webp` | 场景和战场共用 `scene` 中 `id = 154` |
 | `mmap/154.webp` | `world` 中 `id = 154` |
-| `battle/154.webp` | `battle` 中 `id = 154`。整张战场材质表缺失或为空时才借用 `scene` |
 
-图库选择也是按整组进行。没有战场图库时用场景图库。战场图库中单个空号保持空白，不能拿同号场景墙补上。完整美术包还附有 `biomes/AGENTS.md`、`BIOMES.md` 和 `PORTING.md`。
+战场使用 `warfld` 的地面和建筑两层，保留自己的深度和遮挡规则。完整美术包还附有 `biomes/AGENTS.md`、`BIOMES.md` 和 `PORTING.md`。
 
 ## 复现画面对比
 

@@ -63,8 +63,7 @@ void BattleSceneAct::drawClassicPresentation()
                     Color color = { 255, 255, 255, 255 };
                     if (num > 0)
                     {
-                        auto textures = TextureManager::getInstance();
-                        textures->renderTexture(textures->getBattleTile(num), p.x - left, p.y / 2 - top, { color });
+                        TextureManager::getInstance()->renderTexture("smap", num, p.x - left, p.y / 2 - top, { color });
                     }
                 }
             }
@@ -88,7 +87,7 @@ void BattleSceneAct::drawClassicPresentation()
                 if (num > 0)
                 {
                     ClassicDrawInfo info;
-                    info.texture = TextureManager::getInstance()->getBattleTile(num);
+                    info.texture = TextureManager::getInstance()->getTexture("smap", num);
                     if (!info.texture) { continue; }
                     info.p.x = p.x;
                     info.p.y = p.y;

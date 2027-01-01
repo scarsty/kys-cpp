@@ -100,7 +100,6 @@ public:
     }
 
     TextureWarpper* getTexture(const std::string& path, int num);
-    TextureWarpper* getBattleTile(int num);
     // Return nullopt for a loose file. An open group ZIP owns its missing entries too.
     std::optional<std::string> readArchive(const std::string& relative);
     int getTextureGroupCount(const std::string& path);

@@ -81,7 +81,7 @@ def package(source, target):
         # those downloads small, while reading an animation strip together.
         limit = BUNDLE_LIMIT
         if group[0] == "biomes" or (group[0] == "resource" and group[1] in
-                                   ("smap", "mmap", "battle", "head", "item", "title")):
+                                   ("smap", "mmap", "head", "item", "title")):
             limit = TILE_LIMIT
         if group[0] == "resource":
             files.sort(key=file_order)

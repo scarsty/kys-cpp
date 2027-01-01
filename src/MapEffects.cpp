@@ -159,7 +159,7 @@ fx::Point shift(const Camera& c)
 struct View
 {
     fx::HdPack art{ artworkIO() };
-    Bank mmap, smap, battle;
+    Bank mmap, smap;
     fx::Environment environment;
     fx::EnvironmentOptions options;
     fx::TerrainCache terrain;
@@ -404,15 +404,12 @@ bool battle(MapSquareInt& ground, MapSquareInt& buildings, int x, int y, std::op
     if (ground.size() != fx::scene::side || buildings.size() != fx::scene::side) { return false; }
     return render([&](View& r)
     {
-        const bool shared = TextureManager::getInstance()->getTextureGroupCount("battle") == 0;
-        auto& bank = shared ? r.smap : r.battle;
         const auto target = SDL_GetRenderTarget(&r.target.renderer());
         if (origin && !target) { return false; }
         // Keep positions in the same target as the battle cursor and effects.
         int w = origin ? std::max(640, (target->w / 8 + 48) * 2) : 800;
         int h = origin ? std::max(360, (target->h / 8 + 24) * 2) : 450;
-        int density = r.begin(w, h, bank, shared ? fx::MapKind::Scene : fx::MapKind::Battle,
-            shared ? "smap" : "battle");
+        int density = r.begin(w, h, r.smap, fx::MapKind::Scene, "smap");
         if (origin)
         {
             r.battleOrigin = *origin;
@@ -426,10 +423,10 @@ bool battle(MapSquareInt& ground, MapSquareInt& buildings, int x, int y, std::op
             std::memcpy(r.field[0], &ground.data(0), size);
             std::memcpy(r.field[1], &buildings.data(0), size);
             r.terrain.configure(w, h, 2);
-            r.terrain.buildBattle(r.field, bank.sprites, r.art, r.environment);
+            r.terrain.buildBattle(r.field, r.smap.sprites, r.art, r.environment);
             r.layout = -2;
         }
-        return r.scroll.drawBattle({ r.terrain, r.palette }, r.context(bank),
+        return r.scroll.drawBattle({ r.terrain, r.palette }, r.context(r.smap),
             { y, x, w, h, density }) == fx::DrawResult::Ready;
     });
 }

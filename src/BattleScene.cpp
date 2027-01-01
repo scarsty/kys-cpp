@@ -561,8 +561,7 @@ void BattleScene::draw()
                 {
                     if (!enhanced)
                     {
-                        auto textures = TextureManager::getInstance();
-                        textures->renderTexture(textures->getBattleTile(num), p.x, p.y, { color });
+                        TextureManager::getInstance()->renderTexture("smap", num, p.x, p.y, { color });
                     }
                     else if (color.r > 64)
                     {
@@ -596,8 +595,7 @@ void BattleScene::draw()
                 if (!enhanced && num > 0)
                 {
                     std::vector<float> brightness = Scene::isWallTile(num) ? std::vector<float>{} : std::vector<float>{ 0.5f, 0, 0, 0 };
-                    auto textures = TextureManager::getInstance();
-                    textures->renderTexture(textures->getBattleTile(num), p.x, p.y,
+                    TextureManager::getInstance()->renderTexture("smap", num, p.x, p.y,
                         { { 255, 255, 255, 255 }, 255, 1, 1, 0, 0, {}, brightness });
                 }
                 auto r = role_layer_.data(ix, iy);
@@ -3597,8 +3595,7 @@ void BattleScene::makeEarthTexture()
                 //无高度地面
                 if (num > 0)
                 {
-                    auto textures = TextureManager::getInstance();
-                    textures->renderTexture(textures->getBattleTile(num), p.x, p.y);
+                    TextureManager::getInstance()->renderTexture("smap", num, p.x, p.y);
                 }
             }
         }

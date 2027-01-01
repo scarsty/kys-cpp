@@ -11,7 +11,7 @@ from zipfile import ZipFile
 from PIL import Image
 
 # Only the art is interchangeable. Keep KYS-CPP's own maps, events, database and UI.
-GROUP = r"resource/(?:smap|mmap|battle|head|item|fight/fight\d+|eft/(?:eft\d+|unassigned))"
+GROUP = r"resource/(?:smap|mmap|head|item|fight/fight\d+|eft/(?:eft\d+|unassigned))"
 STANDARD = re.compile(GROUP + r"/(?:\d+(?:_\d+)?\.(?:png|webp)|(?:fightframe|index)\.(?:ka|txt))")
 NUMBERED = re.compile(r"(\d+)(?:_\d+)?\.(?:png|webp)")
 SIDECAR = re.compile(
@@ -75,7 +75,7 @@ def fill_missing(archive, folder):
 def stage_art(kit, game, extras=True):
     count = 0
     with ZipFile(kit) as source:
-        for name in ("resource/smap/0.webp", "resource/mmap/0.webp", "resource/battle/0.webp"):
+        for name in ("resource/smap/0.webp", "resource/mmap/0.webp"):
             with Image.open(io.BytesIO(source.read(name))) as tile:
                 if tile.size != (144, 72):
                     raise ValueError(f"{name} is not a 4x tile")
@@ -87,14 +87,8 @@ def stage_art(kit, game, extras=True):
                 source.extract(entry, game)
         if extras and "resource/pack.json" in source.NameToInfo:
             pack = json.loads(source.read("resource/pack.json"))
-            index_path = game / "resource/battle/index.json"
-            if index_path.exists():
-                # Only the numbered terrain is used in KYS-CPP.
-                index = json.loads(index_path.read_bytes())
-                tiles = [row for row in index["sprites"] if row.get("category") != "fighters"]
-                index["sprites"] = tiles
-                pack["banks"]["battle"] = len(tiles)
-                index_path.write_text(json.dumps(index, separators=(",", ":")), encoding="utf-8")
+            pack["banks"].pop("battle", None)
+            pack["banks"].pop("stances", None)
             (game / "resource/pack.json").write_text(json.dumps(pack, separators=(",", ":")), encoding="utf-8")
     return count
 
