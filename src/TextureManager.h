@@ -13,6 +13,7 @@ struct GroupInfo
     ZipFile2 zip;
     std::string path;
     std::string ext_ = ".png";
+    int ui_width = 0;
 };
 
 struct TextureWarpper
@@ -96,6 +97,7 @@ public:
     }
 
     TextureWarpper* getTexture(const std::string& path, int num);
+    TextureWarpper* getBattleTile(int num);
     int getTextureGroupCount(const std::string& path);
     TextureGroup* getTextureGroup(const std::string& path);
     void setLoadFromPath(int l) { load_from_path_ = l; }

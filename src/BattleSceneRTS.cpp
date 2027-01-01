@@ -99,7 +99,7 @@ void BattleSceneRTS::draw()
 void BattleSceneRTS::adjustClassicRoleDrawInfo(Role* role, ClassicDrawInfo& info)
 {
     if (result_ >= 0 || role->Dead || role->Team == 0) { return; }
-    auto texture = TextureManager::getInstance()->getTexture(info.path, info.num);
+    auto texture = info.texture;
     if (!texture) { return; }
     texture->load();
     if (!texture->getTexture()) { return; }
@@ -755,9 +755,6 @@ void BattleSceneRTS::onEntrance()
     addChild(Weather::getInstance());
 
     makeEarthTexture();    //注意高度稍微多了一点
-
-    //此处创建了一个大的纹理，用于渲染整个场景
-    Engine::getInstance()->createRenderedTexture("whole_scene", COORD_COUNT * TILE_W * 2, COORD_COUNT * TILE_H * 2);
 
     //首先设置位置和阵营，其他的后面统一处理
     //敌方
@@ -1962,48 +1959,6 @@ void BattleSceneRTS::defaultMagicEffect(AttackEffect& ae, Role* r)
     //LOG("{} attack {} with {} as {}, hurt {}\n", ae.Attacker->Name, r->Name, ae.UsingMagic->Name, ae.OperationType, int(hurt));
 }
 
-int BattleSceneRTS::calRolePic(Role* r, int style, int frame)
-{
-    if (style < 0 || style >= 5)
-    {
-        for (int i = 0; i < 5; i++)
-        {
-            if (r->FightFrame[i] > 0)
-            {
-                return r->FightFrame[i] * r->FaceTowards;
-            }
-        }
-    }
-    if (r->FightFrame[style] <= 0)
-    {
-        //改为选一个存在的动作，否则看不出是在攻击
-        for (int i = 0; i < 5; i++)
-        {
-            if (r->FightFrame[i] > 0)
-            {
-                style = i;
-            }
-        }
-    }
-    int total = 0;
-    for (int i = 0; i < 5; i++)
-    {
-        if (i == style)
-        {
-            //停留在最后一帧
-            if (frame < r->FightFrame[style] - 2)
-            {
-                return total + r->FightFrame[style] * r->FaceTowards + frame;
-            }
-            else
-            {
-                return total + r->FightFrame[style] * r->FaceTowards + r->FightFrame[style] - 2;
-            }
-        }
-        total += r->FightFrame[i] * 4;
-    }
-    return r->FaceTowards;
-}
 
 void BattleSceneRTS::makeSpecialMagicEffect()
 {

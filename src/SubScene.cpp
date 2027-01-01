@@ -3,6 +3,7 @@
 #include "BattleScene.h"
 #include "Console.h"
 #include "DayNightSystem.h"
+#include "dragon/kys_ground.h"
 #include "Event.h"
 #include "Fade.h"
 #include "Font.h"
@@ -15,6 +16,7 @@
 #include "Weather.h"
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <format>
 
 SubScene::SubScene()
@@ -100,6 +102,19 @@ void SubScene::draw()
     }
     else
     {
+        // In a wider 4x view, extend only the visual ground on open maps.
+        // The scene's original bounds still govern walking and events.
+        kysppc::scene::Grid extended;
+        bool open = false;
+        if (TILE_W == 4 * TILE_W_0)
+        {
+            kysppc::battle::Terrain base;
+            for (int layer = 0; layer < 2; ++layer)
+            {
+                std::memcpy(base[layer], &submap_info_->LayerData(layer, 0, 0), sizeof(base[layer]));
+            }
+            open = kysppc::expandGroundTiles(base, extended, true) == kysppc::GroundMode::Open;
+        }
         //#ifndef _DEBUG
         for (int sum = -view_sum_region_; sum <= view_sum_region_ + 15; sum++)
         {
@@ -110,26 +125,15 @@ void SubScene::draw()
                 auto p = getWalkingPositionOnRender(ix, iy, view_x_, view_y_);
                 p.x += x_;
                 p.y += y_;
-                if (!isOutLine(ix, iy))
+                if (open || !isOutLine(ix, iy))
                 {
-                    int h = submap_info_->BuildingHeight(ix, iy);
-                    int num = submap_info_->Earth(ix, iy) / 2;
+                    int h = isOutLine(ix, iy) ? 0 : submap_info_->BuildingHeight(ix, iy);
+                    int num = open ? extended[std::clamp(iy, 0, COORD_COUNT - 1)][std::clamp(ix, 0, COORD_COUNT - 1)] / 2
+                                   : submap_info_->Earth(ix, iy) / 2;
                     //低高度地面
                     if (num > 0 && h <= 2)
                     {
-                        if (earth_texture == nullptr)
-                        {
-                            TextureManager::getInstance()->renderTexture("smap", num, p.x, p.y, { ambient_color });
-                        }
-                        else
-                        {
-                            auto tex = TextureManager::getInstance()->getTexture("smap", num);
-                            //用大图画时的闪烁地面
-                            if (tex->count > 1)
-                            {
-                                TextureManager::getInstance()->renderTexture(tex, p.x, p.y, { ambient_color });
-                            }
-                        }
+                        TextureManager::getInstance()->renderTexture("smap", num, p.x, p.y, { ambient_color });
                     }
                 }
             }
@@ -188,7 +192,7 @@ void SubScene::draw()
                 int h0 = submap_info_->BuildingHeight(ix, iy);    //高清模式要乘以倍率
                 int h = h0 * rate;
                 int num = submap_info_->Earth(ix, iy) / 2;
-                if (num > 0 && (!earth_texture || (earth_texture && h0 > 2 && rate == 1)))    //判断有点复杂，暂时先这样，高清模式下有高度的地面才画小图
+                if (num > 0 && h0 > 2 && (!earth_texture || rate == 1))
                 {
                     TextureManager::getInstance()->renderTexture("smap", num, p.x, p.y, { ambient_color });
                 }
@@ -472,8 +476,11 @@ void SubScene::onEntrance()
 
     //一大块地面的纹理，预先拼好地面，可以减少绘制的次数
     //暂时不使用这种方法，地面的动态效果会消失
-    Engine::getInstance()->createRenderedTexture("searth", COORD_COUNT * TILE_W * 2, COORD_COUNT * TILE_H * 2);
-    reDrawEarthTexture();
+    if (TILE_W < 4 * TILE_W_0)
+    {
+        Engine::getInstance()->createRenderedTexture("searth", COORD_COUNT * TILE_W * 2, COORD_COUNT * TILE_H * 2);
+        reDrawEarthTexture();
+    }
     //Engine::getInstance()->saveTexture(earth_texture, std::format("{}.bmp", submap_id_).c_str());
     //Fade::fadeIn(8);
     auto scene_name = std::make_shared<TextBox>();

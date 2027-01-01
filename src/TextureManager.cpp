@@ -51,10 +51,13 @@ void TextureWarpper::load()
                 }
             }
         }
+        if (!tex[0]) { return; }
         Engine::getInstance()->getTextureSize(tex[0], w, h);
-        for (auto t : tex)
+        // Keep both button hit boxes and drawing in UI units. The GPU keeps the HD source.
+        if (int width = group_info_->ui_width; width > 0 && w > width)
         {
-            Engine::getInstance()->setTextureAlphaMod(t, BLENDMODE_BLEND);
+            h = (h * width + w / 2) / w;
+            w = width;
         }
     }
 }
@@ -108,6 +111,11 @@ void TextureGroup::init(const std::string& path, int load_from_path, int load_al
     {
         inited_ = 1;
         info_.path = path;
+        if (GameUtil::getInstance()->getInt("game", "tile_scale", 1) >= 4)
+        {
+            if (path.ends_with("/item")) { info_.ui_width = 80; }
+            if (path.ends_with("/head")) { info_.ui_width = 160; }
+        }
         if (!load_from_path)
         {
             info_.zip.openRead(path + ".zip");
@@ -128,6 +136,8 @@ void TextureGroup::init(const std::string& path, int load_from_path, int load_al
         bool mixed_image_formats = false;
         for (auto& f : files)
         {
+            // A zip can also contain nested groups (e.g. battle/stances/*.png).
+            if (f.find_first_of("/\\") != std::string::npos) { continue; }
             auto ext = strfunc::toLowerCase(filefunc::getFileExt(f));
             if (ext != "png" && ext != "webp")
             {
@@ -257,7 +267,6 @@ TextureManager::~TextureManager()
 
 TextureWarpper* TextureManager::getTexture(const std::string& path, int num)
 {
-    auto p = path_ + path;
     auto& v = getInstance()->map_[path];
     //纹理组信息
     if (getTextureGroupCount(path) == 0)
@@ -271,6 +280,13 @@ TextureWarpper* TextureManager::getTexture(const std::string& path, int num)
     }
     auto& t = v.group_[num];
     return t;
+}
+
+TextureWarpper* TextureManager::getBattleTile(int num)
+{
+    // Choose one bank for the map. A missing WMP tile is intentionally
+    // blank even if another mod uses that scene ID for a visible wall.
+    return getTexture(getTextureGroupCount("battle") ? "battle" : "smap", num);
 }
 
 int TextureManager::getTextureGroupCount(const std::string& path)
