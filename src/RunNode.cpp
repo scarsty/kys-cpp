@@ -1,8 +1,5 @@
 ﻿#include "RunNode.h"
 #include "Audio.h"
-#include "DragonMaps.h"
-#include "Scene.h"
-#include "Talk.h"
 #include "Font.h"
 #include "GameUtil.h"
 #include "GameEventQueue.h"
@@ -77,7 +74,6 @@ void RunNode::drawAll()
     {
         root_[i]->drawSelfChilds();
     }
-    DragonMaps::drawStatus();
     if (use_virtual_stick_)
     {
         virtual_stick()->drawSelfChilds();
@@ -402,11 +398,6 @@ void RunNode::backRunSelfChilds()
 
 void RunNode::dispatchEvent(EngineEvent& e, bool check_event)
 {
-    if (check_event && e.type == EVENT_KEY_DOWN)
-    {
-        auto scene = dynamic_cast<Scene*>(this);
-        if (((scene && scene->COORD_COUNT > 0) || dynamic_cast<Talk*>(this)) && DragonMaps::shortcut(e)) { return; }
-    }
     if (e.type == EVENT_DID_ENTER_BACKGROUND)
     {
         Audio::getInstance()->pauseMusic();

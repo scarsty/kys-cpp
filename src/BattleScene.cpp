@@ -1,7 +1,5 @@
 ﻿#include "BattleScene.h"
 #include "Audio.h"
-#include "DragonArt.h"
-#include "DragonMaps.h"
 #include "BattleNetwork.h"    //必须在Audio之前
 #include "DrawableOnCall.h"
 #include "Event.h"
@@ -21,15 +19,6 @@
 #include <cmath>
 #include <limits>
 #include <string>
-
-static void drawEffectFrame(const std::string& path, int frame, int x, int y,
-    const TextureRenderInfo& info = { { 255, 255, 255, 255 }, 224 })
-{
-    auto textures = TextureManager::getInstance();
-    auto effect = textures->getTexture(path, frame);
-    DragonArt::effect(effect, x, y, info.alpha);
-    textures->renderTexture(effect, x, y, info);
-}
 
 BattleScene::BattleScene()
 {
@@ -226,7 +215,6 @@ void BattleScene::initializePaperPresentation()
 
 void BattleScene::drawPaperPresentation()
 {
-    Weather::getInstance()->setRenderedByMap(false);
     auto engine = Engine::getInstance();
     paper_camera_height_ = paper_camera_distance_ * std::tan(paper_camera_pitch_);
 
@@ -476,13 +464,7 @@ void BattleScene::draw()
 
     //一整块地面
     auto earth_texture = classic_ground_;
-    auto origin = getPositionOnRender(0, 0, man_x_, man_y_);
-    const bool enhanced = DragonMaps::battle(earth_layer_, building_layer_, man_x_, man_y_, Point{ origin.x + x_, origin.y + y_ });
-    if (enhanced && need_change_earth_color_)
-    {
-        Engine::getInstance()->fillColor({ 0, 0, 0, 90 }, 0, 0, -1, -1);
-    }
-    if (!enhanced && earth_texture)
+    if (earth_texture)
     {
         Color c = { 255, 255, 255, 255 };
         if (need_change_earth_color_)
@@ -517,7 +499,7 @@ void BattleScene::draw()
         }
         Engine::getInstance()->renderTextureLight(earth_texture, &rect0, &rect1, { c, c, c, c }, { 0.25f, 0, 0, 0 });
     }
-    for (int sum = -view_sum_region_; (!enhanced || need_change_earth_color_) && sum <= view_sum_region_ + 15; sum++)
+    for (int sum = -view_sum_region_; sum <= view_sum_region_ + 15; sum++)
     {
         for (int i = -view_width_region_; i <= view_width_region_; i++)
         {
@@ -558,24 +540,8 @@ void BattleScene::draw()
                 }
                 if (need_draw && num > 0)
                 {
-                    if (!enhanced)
-                    {
-                        auto textures = TextureManager::getInstance();
-                        textures->renderTexture(textures->getBattleTile(num), p.x, p.y, { color });
-                    }
-                    else if (color.r > 64)
-                    {
-                        // Keep the actual lit tile, including its wet surface,
-                        // under the turn-based movement and target highlights.
-                        const float x = float(p.x + 4), y = float(p.y - TILE_H + 8);
-                        const float dx = float(TILE_W), dy = float(TILE_H);
-                        const SDL_FColor tint = color.r == 128 ? SDL_FColor{ .4f, .88f, 1, .25f }
-                            : color.r == 192 ? SDL_FColor{ 1, .4f, .22f, .45f } : SDL_FColor{ 1, .87f, .44f, .65f };
-                        SDL_Vertex v[] = { { { x, y - dy }, tint }, { { x + dx, y }, tint },
-                            { { x, y + dy }, tint }, { { x - dx, y }, tint } };
-                        const int indices[]{ 0, 1, 2, 2, 3, 0 };
-                        SDL_RenderGeometry(Engine::getInstance()->getRenderer(), nullptr, v, 4, indices, 6);
-                    }
+                    auto textures = TextureManager::getInstance();
+                    textures->renderTexture(textures->getBattleTile(num), p.x, p.y, { color });
                 }
             }
         }
@@ -592,7 +558,7 @@ void BattleScene::draw()
             if (!isOutLine(ix, iy))
             {
                 int num = building_layer_.data(ix, iy) / 2;
-                if (!enhanced && num > 0)
+                if (num > 0)
                 {
                     std::vector<float> brightness = Scene::isWallTile(num) ? std::vector<float>{} : std::vector<float>{ 0.5f, 0, 0, 0 };
                     auto textures = TextureManager::getInstance();
@@ -624,12 +590,8 @@ void BattleScene::draw()
                         p.y += offset->second.y;
                     }
                     std::vector<float> brightness = alpha == 255 ? std::vector<float>{ 0.5f, 0, 0, 0 } : std::vector<float>{};
-                    auto fighter = fighterTexture(r, pic, r->FaceTowards);
-                    TextureRenderInfo info{ color, alpha, 1, 1, 0, 0, {}, brightness };
-                    if (!enhanced || !DragonArt::drawFighter(fighter, p.x, p.y, info))
-                    {
-                        TextureManager::getInstance()->renderTexture(fighter, p.x, p.y, info);
-                    }
+                    TextureManager::getInstance()->renderTexture(fighterTexture(r, pic, r->FaceTowards), p.x, p.y,
+                        { color, alpha, 1, 1, 0, 0, {}, brightness });
                     renderExtraRoleInfo(r, p.x, p.y);
                 }
                 if (effect_id_ >= 0 && haveEffect(ix, iy))
@@ -641,13 +603,12 @@ void BattleScene::draw()
                     {
                         num += rand_.rand_int(3) - rand_.rand_int(3);
                     }
-                    drawEffectFrame(path, num, p.x, p.y,
+                    TextureManager::getInstance()->renderTexture(path, num, p.x, p.y,
                         { { 255, 255, 255, 255 }, 224, 1, 1, 0, 0, {}, { 0.5f, 0, 0, 0 } });
                 }
             }
         }
     }
-    Weather::getInstance()->setRenderedByMap(enhanced);
     renderBattleSceneOverlays();
     Engine::getInstance()->renderTextureToMain("scene");
 
@@ -663,7 +624,7 @@ void BattleScene::draw()
             {
                 alpha = dead_alpha_;
             }
-            TextureManager::getInstance()->renderTexture(DragonArt::portrait(r->ID, r->HeadID), x, h - 100, { { 255, 255, 255, 255 }, alpha, 0.25, 0.25 });
+            TextureManager::getInstance()->renderTexture("head", r->HeadID, x, h - 100, { { 255, 255, 255, 255 }, alpha, 0.25, 0.25 });
         }
     }
 
@@ -1087,7 +1048,7 @@ TextureWarpper* BattleScene::fighterTexture(Role* role, int frame, int face)
     if (fighter)
     {
         fighter->load();
-        if (fighter->getTexture()) { return DragonArt::fighter(fighter, role->ID, role->HeadID); }
+        if (fighter->getTexture()) { return fighter; }
     }
     // Non-combat NPCs may only have the four directional standing sprites.
     int first = GameUtil::getInstance()->getInt("constant", "begin_battle_role_pic", 2553);
@@ -1095,7 +1056,7 @@ TextureWarpper* BattleScene::fighterTexture(Role* role, int frame, int face)
     if (auto pose = textures->getTexture("battle/stances", stance))
     {
         pose->load();
-        if (pose->getTexture()) { return DragonArt::fighter(pose, role->ID, role->HeadID); }
+        if (pose->getTexture()) { return pose; }
     }
     return textures->getTexture("smap", stance);
 }
@@ -2520,7 +2481,7 @@ void BattleScene::renderBattleSceneOverlays()
                 continue;
             }
             int effect_frame = point_magic_overlay_.frame * effect_count / point_magic_overlay_.total_frames;
-            drawEffectFrame(path, effect_frame, point_magic_overlay_.position.x, point_magic_overlay_.position.y);
+            TextureManager::getInstance()->renderTexture(path, effect_frame, point_magic_overlay_.position.x, point_magic_overlay_.position.y, { { 255, 255, 255, 255 }, 224 });
         }
     }
     if (layer_magic_overlay_.magic != nullptr && layer_magic_overlay_.frame >= 0 && layer_magic_overlay_.total_frames > 0)
@@ -2537,7 +2498,7 @@ void BattleScene::renderBattleSceneOverlays()
                     if (haveEffect(ix, iy))
                     {
                         auto p = getPositionOnRender(ix, iy, man_x_, man_y_);
-                        drawEffectFrame(path, effect_frame, p.x, p.y);
+                        TextureManager::getInstance()->renderTexture(path, effect_frame, p.x, p.y, { { 255, 255, 255, 255 }, 224 });
                     }
                 }
             }
@@ -3149,7 +3110,7 @@ void BattleScene::showNumberAnimation(int delay, bool floating, const std::vecto
                 if (r->Show.Effect != -1)
                 {
                     auto path = std::format("eft/eft{:03}", r->Show.Effect);
-                    drawEffectFrame(path, i_frame, p.x, p.y);
+                    TextureManager::getInstance()->renderTexture(path, i_frame, p.x, p.y, { { 255, 255, 255, 255 }, 224 });
                 }
                 if (!r->Show.ShowStrings.empty())
                 {

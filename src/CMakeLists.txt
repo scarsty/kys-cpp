@@ -62,7 +62,6 @@ link_directories(${PROJECT_LINK_DIRS} ${EXTRA_LINK_DIRS})
 
 file(GLOB SRC_LIST
     ./*.cpp
-    ./dragon/*.cpp
     ../cifa/Cifa.cpp
     ../mlcc/strfunc.cpp
     ../mlcc/filefunc.cpp

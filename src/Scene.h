@@ -147,10 +147,6 @@ protected:
     Keycode heldWalkKey();
     std::vector<Color> wallLanternColors(int number, int x, int y, Point position, Point lamp, bool along_x);
     void renderLanternScene(Point position);
-    // Walking maps can use Dragon's reference framing at either effect setting.
-    int travel_width_ = 0;
-    void beginClassicMap();
-    void drawTravelCursor(int viewX, int viewY, int elevation);
     virtual bool usesSmoothWalking() const { return false; }
     virtual void commitWalkingView() {}
     bool walking_ = false;

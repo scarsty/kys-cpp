@@ -1,9 +1,6 @@
 #include "BattleSceneAct.h"
 #include "GameUtil.h"
-#include "DragonArt.h"
-#include "DragonMaps.h"
 #include "Menu.h"
-#include "Weather.h"
 #include "filefunc.h"
 #include <algorithm>
 #include <limits>
@@ -34,9 +31,7 @@ void BattleSceneAct::drawClassicPresentation()
     Engine::getInstance()->setRenderTarget(whole_scene);
     Engine::getInstance()->fillColor({ 0, 0, 0, 255 }, 0, 0, w, h);
     auto earth_tex = classic_ground_;
-    const bool enhanced = DragonMaps::battle(earth_layer_, building_layer_, man_x_, man_y_,
-        Point{ COORD_COUNT * TILE_W - left, -top });
-    if (!enhanced && earth_tex)
+    if (earth_tex)
     {
         Color c = { 255, 255, 255, 255 };
         Engine::getInstance()->setColor(earth_tex, c);
@@ -48,7 +43,7 @@ void BattleSceneAct::drawClassicPresentation()
             Engine::getInstance()->renderTextureLight(earth_tex, &src, &dst, { c, c, c, c }, { 0.25f, 0, 0, 0 });
         }
     }
-    else if (!enhanced)
+    else
     {
         for (int sum = -view_sum_region_; sum <= view_sum_region_ + 15; sum++)
         {
@@ -71,11 +66,10 @@ void BattleSceneAct::drawClassicPresentation()
         }
     }
 
-    Weather::getInstance()->setRenderedByMap(enhanced);
     std::vector<ClassicDrawInfo> draw_infos;
     draw_infos.reserve(10000);
 
-    for (int sum = -view_sum_region_; !enhanced && sum <= view_sum_region_ + 15; sum++)
+    for (int sum = -view_sum_region_; sum <= view_sum_region_ + 15; sum++)
     {
         for (int i = -view_width_region_; i <= view_width_region_; i++)
         {
@@ -169,7 +163,6 @@ void BattleSceneAct::drawClassicPresentation()
         if (d.shadow)
         {
             auto tex = d.texture;
-            if (enhanced && !d.is_effect && !d.rot && DragonArt::hasPose(tex)) { continue; }
             if (tex)
             {
                 double scalex = 1;
@@ -208,13 +201,8 @@ void BattleSceneAct::drawClassicPresentation()
                 brightness_v.resize(4, 0);
                 brightness_v[0] = 0.5f;
             }
-            TextureRenderInfo info{ d.color, d.alpha, scaley, 1, double(d.rot), d.white, color_v, brightness_v };
-            int x = d.p.x, y = d.p.y / 2 - d.p.z;
-            if (d.is_effect) { DragonArt::effect(d.texture, x, y, d.alpha); }
-            if (!enhanced || d.is_effect || !DragonArt::drawFighter(d.texture, x, y, info))
-            {
-                TextureManager::getInstance()->renderTexture(d.texture, x, y, info);
-            }
+            TextureManager::getInstance()->renderTexture(d.texture, d.p.x, d.p.y / 2 - d.p.z,
+                { d.color, d.alpha, scaley, 1, double(d.rot), d.white, color_v, brightness_v });
             if (d.breathless)
             {
                 int tile_scale = (std::max)(1, TILE_W / TILE_W_0);
@@ -472,7 +460,6 @@ void BattleSceneAct::setID(int id)
 
 void BattleSceneAct::drawPaperPresentation()
 {
-    Weather::getInstance()->setRenderedByMap(false);
     // PaperPresentation projects the ground and sprites directly into the scene.
     auto p = pos90To45(pos_.x, pos_.y);
     man_x_ = p.x;

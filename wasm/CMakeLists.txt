@@ -14,12 +14,11 @@ list(PREPEND CMAKE_FIND_ROOT_PATH "${WASM_DEPS_DIR}")
 list(PREPEND CMAKE_PREFIX_PATH "${WASM_DEPS_DIR}")
 find_package(SndFile CONFIG REQUIRED)
 
-file(GLOB sources CONFIGURE_DEPENDS ../src/*.cpp ../src/dragon/*.cpp)
+file(GLOB sources CONFIGURE_DEPENDS ../src/*.cpp)
 add_executable(kys ${sources}
     ../cifa/Cifa.cpp ../mlcc/strfunc.cpp ../mlcc/filefunc.cpp ../mlcc/PotConv.cpp
     ../mlcc/SimpleCC.cpp ../mlcc/SQLite3Wrapper.cpp ../mlcc/ZipFile2.cpp ../others/Hanz2Piny.cpp)
 target_compile_features(kys PRIVATE cxx_std_23)
-target_compile_definitions(kys PRIVATE KYS_SINGLE_THREADED)
 target_compile_options(kys PRIVATE -fexceptions -Werror=unused-result)
 target_include_directories(kys PRIVATE ../src ../cifa ../mlcc ../others "${WASM_DEPS_DIR}/include")
 target_link_directories(kys PRIVATE "${WASM_DEPS_DIR}/lib")

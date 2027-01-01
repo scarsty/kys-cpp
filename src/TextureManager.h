@@ -27,7 +27,6 @@ struct TextureWarpper
     Texture* tex_white = nullptr;
     int w = 0, h = 0, dx = 0, dy = 0;
     bool loaded = false;
-    bool numbered = false; // An actual file, as opposed to a hole in the index.
     int count = 1;
     int prev_show;
     void setTex(Texture* t);

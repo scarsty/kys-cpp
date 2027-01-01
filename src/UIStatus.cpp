@@ -1,6 +1,5 @@
 ﻿#include "UIStatus.h"
 #include "BattleMenu.h"
-#include "DragonArt.h"
 #include "Engine.h"
 #include "Event.h"
 #include "Font.h"
@@ -102,7 +101,7 @@ void UIStatus::draw()
         setExtentionVisible(false);
         return;
     }
-    TextureManager::getInstance()->renderTexture(DragonArt::portrait(role_->ID, role_->HeadID), x_ + 10, y_ + 20);
+    TextureManager::getInstance()->renderTexture("head", role_->HeadID, x_ + 10, y_ + 20);
 
     auto font = Font::getInstance();
     Color color_white = { 255, 255, 255, 255 };

@@ -1,6 +1,5 @@
 ﻿#include "ShowExp.h"
 #include "Engine.h"
-#include "DragonArt.h"
 #include "Font.h"
 #include "TextureManager.h"
 
@@ -70,7 +69,7 @@ void ShowExp::draw()
         int row_width = count_in_row * item_width;
         int row_x = Engine::getInstance()->getUIWidth() / 2 - row_width / 2;
         int x = row_x + col * item_width, y = y_ + 50 + row * row_height;
-        TextureManager::getInstance()->renderTexture(DragonArt::portrait(r->ID, r->HeadID), x, y, { { 255, 255, 255, 255 }, 255, 0.5, 0.5 });
+        TextureManager::getInstance()->renderTexture("head", r->HeadID, x, y, { { 255, 255, 255, 255 }, 255, 0.5, 0.5 });
         Font::getInstance()->draw(std::format("{}", r->Name), 20, x + 90, y + 30, { 255, 255, 255, 255 });
         Font::getInstance()->draw(std::format("{}", r->ExpGot), 20, x + 90, y + 55, { 255, 255, 255, 255 });
     }

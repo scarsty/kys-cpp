@@ -132,7 +132,6 @@ void TextureGroup::init(const std::string& path, int load_from_path, int load_al
         }
 
         int max_num = -1;
-        std::vector<int> numbered;
         std::string image_ext;
         bool mixed_image_formats = false;
         for (auto& f : files)
@@ -158,7 +157,6 @@ void TextureGroup::init(const std::string& path, int load_from_path, int load_al
             if (!nums.empty())
             {
                 max_num = (std::max)(max_num, nums[0]);
-                if (nums[0] >= 0 && name == std::to_string(nums[0])) { numbered.push_back(nums[0]); }
             }
         }
         if (mixed_image_formats)
@@ -180,7 +178,6 @@ void TextureGroup::init(const std::string& path, int load_from_path, int load_al
             group_[i]->group_info_ = &info_;
             group_[i]->num_ = i;
         }
-        for (int id : numbered) { group_[id]->numbered = true; }
 
         std::string index_txt;
         if (info_.zip.opened())

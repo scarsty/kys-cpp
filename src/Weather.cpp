@@ -3,7 +3,6 @@
 
 void Weather::draw()
 {
-    if (rendered_by_map_) { return; }
     auto tex = Engine::getInstance()->getTexture("scene");
     uint8_t v = 255;
     if (slash_)

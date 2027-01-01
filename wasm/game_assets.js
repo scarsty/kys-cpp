@@ -9,7 +9,7 @@ Module['installGameAssets'] = async function () {
   const directories = new Set();
   const labels = {
     font: '字型', cc: '文字資料', config: '遊戲設定', resource: '場景圖像',
-    save: '遊戲進度', script: '劇情腳本', music: '音樂', sound: '音效', voice: '語音', biomes: '地形與光影'
+    save: '遊戲進度', script: '劇情腳本', music: '音樂', sound: '音效', voice: '語音'
   };
 
   for (const [filename, category, size, entries] of manifest) {
@@ -31,39 +31,30 @@ Module['installGameAssets'] = async function () {
     }
   }
 
-  function fetchOnce(bundle, cache = 'force-cache') {
-    if (bundle.loaded) return Promise.resolve();
-    if (bundle.request) return bundle.request;
-    const label = '正在載入' + bundle.label + '…';
-    bundle.request = (async () => {
-      const response = await fetch('assets/' + bundle.filename, {cache});
-      if (!response.ok) throw new Error('HTTP ' + response.status);
-      let downloaded = 0;
-      const counted = response.body.pipeThrough(new TransformStream({
-        transform(chunk, controller) {
-          downloaded += chunk.byteLength;
-          if (bundle === waiting) Module['showLoading'](label, Math.min(1, downloaded / bundle.size));
-          controller.enqueue(chunk);
-        }
-      }));
-      const decoded = counted.pipeThrough(new DecompressionStream('gzip'));
-      const bytes = new Uint8Array(await new Response(decoded).arrayBuffer());
-      const expected = bundle.files.at(-1);
-      if (bytes.length !== expected.offset + expected.length) throw new Error('檔案大小不符');
-      for (const {node, offset, length} of bundle.files) {
-        node.contents = bytes.subarray(offset, offset + length);
-      }
-      bundle.loaded = true;
-    })().finally(() => { bundle.request = null; });
-    return bundle.request;
-  }
-
   async function load(bundle) {
+    const label = '正在載入' + bundle.label + '…';
     let cache = 'force-cache';
     for (;;) {
       try {
-        Module['showLoading']('正在載入' + bundle.label + '…', 0);
-        await fetchOnce(bundle, cache);
+        Module['showLoading'](label, 0);
+        const response = await fetch('assets/' + bundle.filename, {cache});
+        if (!response.ok) throw new Error('HTTP ' + response.status);
+        let downloaded = 0;
+        const counted = response.body.pipeThrough(new TransformStream({
+          transform(chunk, controller) {
+            downloaded += chunk.byteLength;
+            Module['showLoading'](label, Math.min(1, downloaded / bundle.size));
+            controller.enqueue(chunk);
+          }
+        }));
+        const decoded = counted.pipeThrough(new DecompressionStream('gzip'));
+        const bytes = new Uint8Array(await new Response(decoded).arrayBuffer());
+        const expected = bundle.files.at(-1);
+        if (bytes.length !== expected.offset + expected.length) throw new Error('檔案大小不符');
+        for (const {node, offset, length} of bundle.files) {
+          node.contents = bytes.subarray(offset, offset + length);
+        }
+        bundle.loaded = true;
         Module['showLoading']('正在準備' + bundle.label + '…');
         return;
       } catch (error) {
@@ -75,32 +66,6 @@ Module['installGameAssets'] = async function () {
 
   const open = fs.open;
   let waiting = null;
-  const bundleFor = path => {
-    try { return byNode.get(fs.lookupPath(path, {follow: true}).node); }
-    catch (_) { return undefined; }
-  };
-  // Use the compositor's visible list to overlap requests. Never wait for
-  // a prediction. A foreground open joins the same fetch and owns retries.
-  const pending = new Set();
-  let active = 0;
-  function pump() {
-    while (active < 6 && pending.size) {
-      const bundle = pending.values().next().value;
-      pending.delete(bundle);
-      if (bundle.request || bundle.loaded) continue;
-      ++active;
-      fetchOnce(bundle).catch(() => {}).finally(() => { --active; pump(); });
-    }
-  }
-  Module['artworkReady'] = path => !!bundleFor(path)?.loaded;
-  Module['prefetchArtwork'] = paths => {
-    for (const path of paths.split('\n')) {
-      if (!path) continue;
-      const bundle = bundleFor(path);
-      if (bundle && !bundle.loaded && !bundle.request) pending.add(bundle);
-    }
-    pump();
-  };
   fs.open = function (path, flags, mode) {
     let bundle;
     try {
