@@ -1,7 +1,7 @@
 #include "SpriteMetadata.h"
 #include "MapEffects.h"
 #include "GameUtil.h"
-#include <kys/map_effects/sprite.hpp>
+#include <kys/map_effects/artwork.hpp>
 #include <glaze/glaze.hpp>
 #include <algorithm>
 #include <cmath>
@@ -21,8 +21,8 @@ struct Head
 };
 struct FighterAnchor
 {
-    int id = -1, width = 0, height = 0, scale = 4;
-    std::optional<FootContacts> feet;
+    int width, height;
+    FootContacts feet;
 };
 using Accent = kys::map_effects::EffectAccent;
 struct EffectFrame { int id = -1; Accent accent; };
@@ -47,6 +47,7 @@ struct Art
     std::map<std::string, TextureWarpper> variants;
     std::unordered_map<int, Head> heads;
     std::set<std::string> loaded;
+    std::unordered_map<int, std::optional<FightFrames>> fighters;
     std::unordered_map<const TextureWarpper*, FighterAnchor> anchors;
     std::unordered_map<std::string, std::vector<Accent>> effects;
     void loadEffects();
@@ -110,27 +111,45 @@ TextureWarpper* portrait(int role, int head)
     return file == row->second.portraits.end() ? base : portraitVariant(base, key, file->second);
 }
 
-void loadFighterAnchors(const std::string& path)
+std::optional<FightFrames> fighterFrames(int head, TextureGroup& group)
 {
-    if (!enabled()) { return; }
+    if (!enabled()) { return std::nullopt; }
     auto& data = art();
-    if (!data.loaded.insert(path).second) { return; }
-    auto group = TextureManager::getInstance()->getTextureGroup(path);
-    auto index = read<Index<FighterAnchor>>(group->getFileContent("anchors.json"), path);
-    auto before = data.anchors.size();
-    for (auto& anchor : index.sprites)
+    auto [it, first] = data.fighters.try_emplace(head);
+    auto& frames = it->second;
+    if (!first) { return frames; }
+    auto json = group.getFileContent("anchors.json");
+    if (json.empty()) { return std::nullopt; }
+    auto index = kys::map_effects::parseFighterAnchors(json, head);
+    // The parser guarantees consecutive IDs for a complete action table.
+    const auto present = [&](const auto& frame)
     {
-        if (anchor.id < 0 || anchor.id >= group->getTextureCount() || anchor.scale != scale
-            || !anchor.feet || anchor.feet->size() > 2) { continue; }
+        return frame.id >= 0 && frame.id < group.getTextureCount() && group.group_[frame.id]->numbered;
+    };
+    if (!index || (index->frames && !std::ranges::all_of(index->sprites, present)))
+    {
+        // An explicit but broken strip must not silently play a different action.
+        LOG("Invalid fighter group {}/anchors.json\n", group.info_.path);
+        return frames = FightFrames{};
+    }
+    frames = index->frames;
+    for (auto& anchor : index->sprites)
+    {
+        if (!frames && !present(anchor)) { continue; }
+        auto texture = group.group_[anchor.id];
+        if (frames)
+        {
+            texture->dx = (anchor.x + 1) * scale;
+            texture->dy = (anchor.y + 1) * scale;
+        }
+        if (!anchor.feet || anchor.feet->size() > 2) { continue; }
         if (!std::ranges::all_of(*anchor.feet, [](const auto& p) { return std::abs(p[0]) <= 64 && std::abs(p[1]) <= 64; }))
         {
             continue;
         }
-        auto texture = group->group_[anchor.id];
-        if (!texture->numbered) { continue; }
-        data.anchors.emplace(texture, std::move(anchor));
+        data.anchors.emplace(texture, FighterAnchor{ anchor.width, anchor.height, std::move(*anchor.feet) });
     }
-    if (data.anchors.size() != before) { LOG("Dragon foot anchors: {} in {}\n", data.anchors.size() - before, path); }
+    return frames;
 }
 
 const FootContacts* fighterFeet(const TextureWarpper& texture, const kys::map_effects::HdSample& sample)
@@ -143,7 +162,7 @@ const FootContacts* fighterFeet(const TextureWarpper& texture, const kys::map_ef
     const int divisor = scale / sample.scale;
     if ((anchor.width || anchor.height) && (anchor.width != sample.source.w * divisor
         || anchor.height != sample.source.h * divisor)) { return nullptr; }
-    return &*anchor.feet;
+    return &anchor.feet;
 }
 
 void Art::loadEffects()

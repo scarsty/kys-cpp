@@ -1058,13 +1058,22 @@ void BattleScene::readFightFrame(Role* r)
         r->FightFrame[i] = 0;
     }
     std::string text_group = std::format("fight/fight{:03}", r->HeadID);
-    SpriteMetadata::loadFighterAnchors(text_group);
-    std::string frame_txt = TextureManager::getInstance()->getTextureGroup(text_group)->getFileContent("fightframe.txt");
+    auto group = TextureManager::getInstance()->getTextureGroup(text_group);
+    if (auto actions = SpriteMetadata::fighterFrames(r->HeadID, *group))
+    {
+        std::copy(actions->begin(), actions->end(), r->FightFrame);
+        return;
+    }
+    std::string frame_txt = group->getFileContent("fightframe.txt");
     std::vector<int> frames;
     strfunc::findNumbers(frame_txt, &frames);
     for (int i = 0; i < frames.size() / 2; i++)
     {
-        r->FightFrame[frames[i * 2]] = frames[i * 2 + 1];
+        const int action = frames[i * 2];
+        if (action >= 0 && action < std::size(r->FightFrame))
+        {
+            r->FightFrame[action] = frames[i * 2 + 1];
+        }
     }
 }
 
