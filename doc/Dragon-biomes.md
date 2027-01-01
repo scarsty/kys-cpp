@@ -1,6 +1,6 @@
 # 龙版 4× 环境与角色标注
 
-按 [4× 安装说明](Dragon-4x.md) 创建独立游戏。安装器默认在 `config/kysmod.ini` 的 `[game]` 设置 `tile_scale = 4` 与 `dragon_art = 1`。要看到环境选项还需 `biomes/biome.json` 及其引用的图集。只用编号图时可以在安装时加 `--numbered-only`。
+配套游戏包解压后即可使用。为现有 [4× 游戏](Dragon-4x.md) 添加环境效果时，将 `biomes/` 放在与 `resource/` 同一层的游戏目录，保留 `biomes/biome.json` 及其引用的图集。在 `config/kysmod.ini` 的 `[game]` 中设置 `tile_scale = 4` 和 `dragon_art = 1`。只使用标准编号图时，无需开启 `dragon_art`。
 
 ![网页版实景演示，小村夜雨与环境选项](../pic/dragon-biomes.png)
 
@@ -20,7 +20,7 @@
 
 ## 六个实景示例
 
-双击 `demo-effects.bat`，或打开静态网站的 `kys.html?showcase=1`。也可在程序目录执行 `./kys.exe ../game-dragon --showcase`。演示使用同一套地图和绘制代码，只读初始场景，不运行开场剧情，也不保存偏好或进度。
+在程序目录执行 `./kys.exe ../game-dragon --showcase`，或打开网页版的 `kys.html?showcase=1`。演示读取初始场景并使用游戏的绘制代码，跳过开场剧情，不保存偏好或进度。
 
 - 点击底部的上一景、下一景或使用左右方向键。空格也可前进。六景依次为小村夜雨、晴天海岸、雪山湖畔、薄雾山寺、沙尘大漠和郊外雷雨。
 - 用 `\` 对照经典和蒼龍，用 `[`、`]` 切换光照和天气。演示中 `R` 切换倒影，`D` 切换细节，`H` 隐藏或显示工具栏，隐藏后点击画面也能恢复。按 Esc 退出。
@@ -42,7 +42,7 @@
 
 战场使用 `warfld` 的地面和建筑两层，保留自己的深度和遮挡规则。完整美术包还附有 `biomes/AGENTS.md`、`BIOMES.md` 和 `PORTING.md`。
 
-## 复现画面对比
+## 截取固定时刻的地图
 
 在仓库根目录运行。截图路径需为新文件，屏幕比例为 16 比 9。`--actor` 指定已解码的图号，地图使用 KYS-CPP 的 X、Y 顺序。场景和战场默认只截地图，大地图默认为 2508。可另加 `--no-details` 或 `--no-reflections`。
 
@@ -53,21 +53,6 @@ $game = 'D:\games\kys-cpp-dragon-4x\game-dragon'
 ./x64/Release/kys.exe $game --capture-map arena.png battle 28 31 38 --light golden --weather mist --at-ms 3456
 ```
 
-用已构建的 KYS Dragon 源码目录和对应的 `output/game-dragon` 生成双方截图、日志和 `comparison.json`。直接打开输出目录的 `comparison.html`，拖动分隔线对照原图，勾选「Differences only」只看有差异的画面。需要 Python 和 Pillow，输出目录必须尚未创建。去掉 `--all` 可只运行 14 个示例。脚本会自行交换两边的坐标顺序。Windows 优先使用 D3D11，其他渲染器的混色和采样可能不同。
-
-```powershell
-python -B tools/compare_dragon_maps.py D:\projects\kys-dragon $game build/compare-rain --all
-```
-
-此检查针对固定时刻的地图画面。KYS Dragon 会执行开场剧情，KYS-CPP 则读取未改动的初始事件。核对小村 70 的人物和烛火时要对齐事件帧。两版龙版游戏的战场 26 数据也不同。不要覆盖玩家地图或存档来消除差异。
-
-网页版检查使用本地构建的站点文件和临时浏览器上下文。安装可选依赖 `playwright-core` 及其 Chromium 后运行以下命令。输出目录的父目录应已存在。
-
-```powershell
-node --test wasm/test_game_assets.cjs
-node wasm/test_dragon_showcase.cjs build/web/site build/compare-web
-```
-
 ## 接入共享渲染库
 
 桌面、Android 和网页构建都链接 [kys-map-effects](https://github.com/fyt000/kys-map-effects) 的同一提交。在仓库根目录运行 `git submodule update --init --recursive` 即可取得指定版本。CMake 目标和 C++ 命名空间均为 `kys::map_effects`，入口为 `#include <kys/map_effects.hpp>`。
@@ -76,4 +61,4 @@ node wasm/test_dragon_showcase.cjs build/web/site build/compare-web
 - [SpriteMetadata.cpp](../src/SpriteMetadata.cpp) 处理头像变体、战斗分帧接地点和招式标注。[MapCapture.cpp](../src/MapCapture.cpp) 与 [MapShowcase.cpp](../src/MapShowcase.cpp) 调用游戏内同一绘制入口。
 - 共享库负责地貌、房间、光照、天气和 SDL 合成。游戏保留剧情、事件、交互和存档。收到 `DrawResult::Fallback` 时用原绘制路径。捕获 `kys::map_effects::Error` 时记录 `code()` 和诊断信息，停用本次运行中的环境效果，编号图仍可用。
 
-更新渲染库时，先在库中构建并运行测试，再让两个游戏的 `kys-map-effects` 子模块指向同一提交。对照以上固定时刻的截图，确认一致后提交子模块指针。
+更新渲染库时，先在库中构建并运行测试，再让两个游戏的 `kys-map-effects` 子模块指向同一提交。对照固定时刻的截图，确认效果后提交子模块指针。
