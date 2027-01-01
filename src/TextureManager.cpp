@@ -282,13 +282,6 @@ TextureWarpper* TextureManager::getTexture(const std::string& path, int num)
     return t;
 }
 
-TextureWarpper* TextureManager::getBattleTile(int num)
-{
-    // Choose one bank for the map. A missing WMP tile is intentionally
-    // blank even if another mod uses that scene ID for a visible wall.
-    return getTexture(getTextureGroupCount("battle") ? "battle" : "smap", num);
-}
-
 int TextureManager::getTextureGroupCount(const std::string& path)
 {
     auto& v = getInstance()->map_[path];

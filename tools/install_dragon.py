@@ -10,7 +10,7 @@ from zipfile import ZipFile
 from PIL import Image
 
 # Only the art is interchangeable. Keep KYS-CPP's own maps, events, database and UI.
-GROUP = r"resource/(?:smap|mmap|battle|head|item|fight/fight\d+|eft/(?:eft\d+|unassigned))"
+GROUP = r"resource/(?:smap|mmap|head|item|fight/fight\d+|eft/(?:eft\d+|unassigned))"
 STANDARD = re.compile(GROUP + r"/(?:\d+(?:_\d+)?\.(?:png|webp)|(?:fightframe|index)\.(?:ka|txt))")
 NUMBERED = re.compile(r"(\d+)(?:_\d+)?\.(?:png|webp)")
 
@@ -57,7 +57,7 @@ def fill_missing(archive, folder):
 def stage_art(kit, game):
     count = 0
     with ZipFile(kit) as source:
-        for name in ("resource/smap/0.webp", "resource/mmap/0.webp", "resource/battle/0.webp"):
+        for name in ("resource/smap/0.webp", "resource/mmap/0.webp"):
             with Image.open(io.BytesIO(source.read(name))) as tile:
                 if tile.size != (144, 72):
                     raise ValueError(f"{name} is not a 4x tile")

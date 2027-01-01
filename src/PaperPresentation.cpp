@@ -194,7 +194,7 @@ void PaperPresentation::bakeGround(Engine* engine)
         for (int x = 0; x < coordinate_count; x++)
         {
             int tile_number = scene_.earth_layer->data(x, y) / 2;
-            auto texture = tile_number > 0 ? texture_manager->getBattleTile(tile_number) : nullptr;
+            auto texture = tile_number > 0 ? texture_manager->getTexture("smap", tile_number) : nullptr;
             if (!texture)
             {
                 continue;
@@ -520,7 +520,7 @@ void PaperPresentation::appendMapSprites(Engine* engine, Camera& camera, MapSqua
                 continue;
             }
             if (tile_number <= 0) { continue; }
-            auto texture = TextureManager::getInstance()->getBattleTile(tile_number);
+            auto texture = TextureManager::getInstance()->getTexture("smap", tile_number);
             if (texture)
             {
                 Pointf position = to_world(x, y);

@@ -76,7 +76,7 @@ def package(source, target):
         # A scene touches a handful of IDs spread across large banks. Keep
         # those downloads small, while reading an animation strip together.
         limit = BUNDLE_LIMIT
-        if group[0] == "resource" and group[1] in ("smap", "mmap", "battle", "head", "item", "title"):
+        if group[0] == "resource" and group[1] in ("smap", "mmap", "head", "item", "title"):
             limit = TILE_LIMIT
         if group[0] == "resource":
             files.sort(key=file_order)
