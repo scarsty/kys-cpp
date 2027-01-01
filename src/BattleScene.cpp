@@ -1019,25 +1019,12 @@ void BattleScene::readFightFrame(Role* r)
         r->FightFrame[i] = 0;
     }
     std::string text_group = std::format("fight/fight{:03}", r->HeadID);
-    auto group = TextureManager::getInstance()->getTextureGroup(text_group);
-    std::string frame_txt = group->getFileContent("fightframe.txt");
+    std::string frame_txt = TextureManager::getInstance()->getTextureGroup(text_group)->getFileContent("fightframe.txt");
     std::vector<int> frames;
     strfunc::findNumbers(frame_txt, &frames);
     for (int i = 0; i < frames.size() / 2; i++)
     {
-        int style = frames[i * 2];
-        if (style >= 0 && style < 5) { r->FightFrame[style] = (std::max)(0, frames[i * 2 + 1]); }
-    }
-    if (frames.empty())
-    {
-        auto bytes = group->getFileContent("fightframe.ka");
-        if (bytes.size() == 10)
-        {
-            for (int i = 0; i < 5; ++i)
-            {
-                r->FightFrame[i] = uint8_t(bytes[2 * i]) | (uint8_t(bytes[2 * i + 1]) << 8);
-            }
-        }
+        r->FightFrame[frames[i * 2]] = frames[i * 2 + 1];
     }
 }
 

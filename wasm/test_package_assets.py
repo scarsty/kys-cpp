@@ -20,7 +20,7 @@ class PackageTest(unittest.TestCase):
                 "resource/mmap/1.webp": b"world",
                 "resource/fight/fight008/0.webp": b"sprite",
                 "resource/fight/fight008/index.ka": b"\x01\x00\xff\xff",
-                "resource/fight/fight008/fightframe.ka": bytes(10),
+                "resource/fight/fight008/fightframe.txt": b"1, 9\n",
                 "resource/fight/fight009/0.webp": b"other",
                 "music/1.mp3": b"one",
                 "music/2.mp3": b"two",

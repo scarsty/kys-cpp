@@ -44,7 +44,10 @@ class InstallTest(unittest.TestCase):
             with ZipFile(kit, "w") as z:
                 for bank in ("smap", "mmap"):
                     z.writestr(f"resource/{bank}/0.webp", tile)
-                    z.writestr(f"resource/{bank}/index.ka", struct.pack("<hh", 72, 68))
+                    z.writestr(f"resource/{bank}/4_0.webp", tile)
+                    z.writestr(f"resource/{bank}/4_1.webp", tile)
+                    z.writestr(f"resource/{bank}/index.ka", struct.pack("<hh", 72, 68) + bytes(16))
+                z.writestr("resource/eft/unassigned/713.webp", tile)
                 z.writestr("resource/fight/fight008/0.webp", image((12, 20)))
                 z.writestr("resource/fight/fight008/fightframe.txt", "1, 9\n")
                 z.writestr("resource/fight/fight008/fightframe.ka", struct.pack("<5h", 0, 9, 0, 0, 0))
@@ -63,8 +66,8 @@ class InstallTest(unittest.TestCase):
             self.assertFalse((game / "resource/battle").exists())
             self.assertFalse((game / "resource/fight/fight101").exists())
             self.assertEqual((game / "resource/fight/MISSING.md").read_bytes(), b"fight101")
-            self.assertEqual(struct.unpack("<5h", (game / "resource/fight/fight008/fightframe.ka").read_bytes()),
-                             (0, 9, 0, 0, 0))
+            self.assertFalse((game / "resource/fight/fight008/fightframe.ka").exists())
+            self.assertFalse((game / "resource/eft/unassigned").exists())
             for bank in ("head", "item"):
                 icon = Path("resource") / bank / "1.webp"
                 self.assertEqual((game / icon).read_bytes(), (base / icon).read_bytes())
@@ -72,7 +75,9 @@ class InstallTest(unittest.TestCase):
             self.assertEqual((group / "0.webp").read_bytes(), tile)
             with Image.open(group / "8_1.webp") as sprite:
                 self.assertEqual(sprite.size, (36, 20))
-            self.assertEqual((group / "index.txt").read_text(), "0: 72, 68\n8: -6, 16\n")
+            self.assertFalse((group / "4.webp").exists())
+            self.assertEqual((group / "4_1.webp").read_bytes(), tile)
+            self.assertEqual((group / "index.txt").read_text(), "0: 72, 68\n4: 0, 0\n8: -6, 16\n")
             self.assertEqual(struct.unpack_from("<hh", (group / "index.ka").read_bytes(), 32), (-6, 16))
             self.assertEqual((game / "resource/fight/fight008/fightframe.txt").read_text(), "1, 9\n")
             with self.assertRaises(ValueError):

@@ -10,8 +10,8 @@ from zipfile import ZipFile
 from PIL import Image
 
 # Only the art is interchangeable. Keep KYS-CPP's own maps, events, database and UI.
-GROUP = r"resource/(?:smap|mmap|head|item|fight/fight\d+|eft/(?:eft\d+|unassigned))"
-STANDARD = re.compile(GROUP + r"/(?:\d+(?:_\d+)?\.(?:png|webp)|(?:fightframe|index)\.(?:ka|txt))")
+GROUP = r"resource/(?:smap|mmap|head|item|fight/fight\d+|eft/eft\d+)"
+STANDARD = re.compile(GROUP + r"/(?:\d+(?:_\d+)?\.(?:png|webp)|index\.(?:ka|txt)|fightframe\.txt)")
 NUMBERED = re.compile(r"(\d+)(?:_\d+)?\.(?:png|webp)")
 
 
