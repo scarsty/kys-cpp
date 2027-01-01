@@ -8,6 +8,7 @@ private:
     ParticleExample particle_;
 
     int slash_ = 0;
+    bool rendered_by_map_ = false;
 
 public:
     void draw() override;
@@ -21,6 +22,7 @@ public:
     }
 
     void setWeather(bool north, int rain_count);
+    void setRenderedByMap(bool value) { rendered_by_map_ = value; }
 
     void setSlash(int s) { slash_ = s; }
 };

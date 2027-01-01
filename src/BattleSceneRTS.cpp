@@ -1,5 +1,6 @@
 ﻿#include "BattleSceneRTS.h"
 #include "Audio.h"
+#include "SpriteMetadata.h"
 #include "Event.h"
 #include "Font.h"
 #include "GameUtil.h"
@@ -264,7 +265,7 @@ void BattleSceneRTS::drawBattleHUD()
         engine->renderSquareTexture(&card, { 65, 150, 85, 255 }, 255);
         Rect inside = { x + 2, y + 2, card_width - 4, card_height - 4 };
         engine->renderSquareTexture(&inside, { 15, 20, 18, 255 }, 255);
-        auto portrait = TextureManager::getInstance()->getTexture("head", role->HeadID);
+        auto portrait = SpriteMetadata::portrait(role->ID, role->HeadID);
         if (portrait)
         {
             portrait->load();
@@ -781,6 +782,9 @@ void BattleSceneRTS::onEntrance()
     {
         setRoleInitState(r);
     }
+    // The team picker already draws a frame before the player's role is
+    // placed. Give that frame a real camera instead of the off-map origin.
+    if (!enemies_.empty()) { pos_ = enemies_.front()->Pos; }
 
     //敌人按能力从低到高，依次出场
     std::sort(enemies_.begin(), enemies_.end(), [](Role* l, Role* r)

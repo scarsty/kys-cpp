@@ -41,6 +41,17 @@ class InstallTest(unittest.TestCase):
             with ZipFile(base / "resource/fight/fight101.zip", "w") as z:
                 z.writestr("0.webp", image((8, 8)))
             tile = image((144, 72))
+            metadata = {
+                "biomes/biome.json": b'{"scene":[{"id":0,"kind":4}]}',
+                "biomes/masks.png": image((144, 72), "PNG"),
+                "biomes/cloud.webp": image((16, 16)),
+                "resource/smap/index.json": b'{"sprites":[{"id":0,"image":"smap/0.webp"}]}',
+                "resource/fight/fight008/anchors.json": b'{"sprites":[{"id":0,"feet":[]}]}',
+                "resource/head/variants/140-you-ju.webp": image((24, 24)),
+                "resource/smap/variants/0.webp": image((32, 32)),
+                "resource/smap/connected/7-0.webp": image((32, 32)),
+                "resource/battle/masks/13.png": image((16, 16), "PNG"),
+            }
             with ZipFile(kit, "w") as z:
                 for bank in ("smap", "mmap", "battle"):
                     z.writestr(f"resource/{bank}/0.webp", tile)
@@ -48,6 +59,11 @@ class InstallTest(unittest.TestCase):
                 z.writestr("resource/fight/fight008/0.webp", image((12, 20)))
                 z.writestr("resource/fight/fight008/fightframe.txt", "1, 9\n")
                 z.writestr("resource/fight/fight008/fightframe.ka", struct.pack("<5h", 0, 9, 0, 0, 0))
+                for name, data in metadata.items():
+                    z.writestr(name, data)
+                z.writestr("resource/pack.json", b'{"version":2,"banks":{"battle":2}}')
+                z.writestr("resource/battle/index.json", b'{"sprites":[{"id":0},{"id":3113,"category":"fighters"}]}')
+                z.writestr("resource/packXjson", b"unexpected")
                 z.writestr("resource/fight/MISSING.md", b"fight101")
                 z.writestr("resource/battle/stances/3113.webp", image((24, 24)))
                 z.writestr("resource/battle/variants/3113-feng-qingyang.webp", image((24, 24)))
@@ -55,8 +71,18 @@ class InstallTest(unittest.TestCase):
                 z.writestr("save/1.zip", b"wrong save")
             install(base, kit, out, base / "bin")
             game = out / "game-dragon"
+            self.assertIn("--showcase", (out / "demo-effects.bat").read_text())
             self.assertEqual([p.name for p in (game / "save").iterdir()], ["0.zip"])
-            self.assertIn("tile_scale = 4", (game / "config/kysmod.ini").read_text())
+            config = (game / "config/kysmod.ini").read_text()
+            self.assertIn("tile_scale = 4", config)
+            self.assertIn("dragon_art = 1", config)
+            self.assertNotIn("dragon_role_fighters", config)
+            self.assertIn("R111 = you-ju", config)
+            for name, data in metadata.items():
+                self.assertEqual((game / name).read_bytes(), data)
+            self.assertEqual((game / "resource/pack.json").read_bytes(), b'{"version":2,"banks":{"battle":1}}')
+            self.assertEqual((game / "resource/battle/index.json").read_bytes(), b'{"sprites":[{"id":0}]}')
+            self.assertFalse((game / "resource/packXjson").exists())
             self.assertEqual((game / "resource/war.sta").read_bytes(), b"mod")
             self.assertFalse((game / "resource/smap-earth.zip").exists())
             self.assertFalse((game / "resource/battle/stances").exists())
@@ -75,6 +101,15 @@ class InstallTest(unittest.TestCase):
             self.assertEqual((group / "index.txt").read_text(), "0: 72, 68\n8: -6, 16\n")
             self.assertEqual(struct.unpack_from("<hh", (group / "index.ka").read_bytes(), 32), (-6, 16))
             self.assertEqual((game / "resource/fight/fight008/fightframe.txt").read_text(), "1, 9\n")
+            install(base, kit, root / "plain", base / "bin", extras=False)
+            plain = root / "plain/game-dragon"
+            self.assertFalse((plain.parent / "demo-effects.bat").exists())
+            self.assertNotIn("dragon_", (plain / "config/kysmod.ini").read_text())
+            for name in (*metadata, "resource/pack.json", "resource/battle/index.json"):
+                self.assertFalse((plain / name).exists())
+            for name in ("smap/0.webp", "smap/index.txt", "smap/index.ka", "fight/fight008/0.webp",
+                         "fight/fight008/fightframe.txt", "fight/fight008/fightframe.ka"):
+                self.assertEqual((plain / "resource" / name).read_bytes(), (game / "resource" / name).read_bytes())
             with self.assertRaises(ValueError):
                 install(base, kit, out, base / "bin")
 

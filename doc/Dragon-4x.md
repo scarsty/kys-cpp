@@ -20,9 +20,11 @@ D:\games\kys-cpp-dragon-4x\play-dragon.bat
 
 已有程序可以传 `--bin` 指定包含 `kys.exe` 和 DLL 的目录。更新程序时只需要替换新目录中的 `bin`。安装器不会覆盖已有目录。
 
+此分支默认一并安装[环境和角色标注](Dragon-biomes.md)。双击 `demo-effects.bat` 可在六处实景对照光照和天气。正常游戏中打开「系統 → 遊戲配置」切换环境，或直接按 `\`、`[`、`]`。只要标准图库时，在安装命令末尾加 `--numbered-only`。两种安装使用相同的编号图、偏移和动作表。
+
 ## 给其他 MOD
 
-- 在 `config/kysmod.ini` 的 `[game]` 下设置 `tile_scale = 4`。一格为 144 × 72 像素。默认使用 1920 × 1080 场景画布，调整 `render_width` 和 `render_height` 可以改变视野。头像和物品保留原图，在界面中按逻辑尺寸绘制。
+- 在 `config/kysmod.ini` 的 `[game]` 下设置 `tile_scale = 4`。一格为 144 × 72 像素。标准画布默认为 1920 × 1080，用 `render_width` 和 `render_height` 调整。带环境包时，大地图和场景分别使用 640 × 360 与 800 × 450 逻辑视野，随窗口比例扩展，切换环境时保持机位。头像和物品保留原图，在界面中按逻辑尺寸绘制。
 - 编号文件直接放在 `resource/smap`、`mmap`、`battle`、`item`、`head`、`fight/fightNNN` 和 `eft/eftNNN`。每组只用一种图片格式。引擎优先读取同名 ZIP，其次读取目录。打包时图片和索引要放在 ZIP 根部。不要同时提供旧的同名 ZIP 或 2× 的 `*-earth.zip`。
 - `index.txt` 使用 `编号: x, y`，`index.ka` 每项为两个小端有符号 16 位整数。偏移已经是物理像素。战斗动作表 `fightframe.txt` 使用 `动作编号, 每方向帧数`，也可以使用五个小端 16 位数的 `fightframe.ka`。两者都存在时优先读文本。
 - 战场地块使用 `battle`，只有整个图库缺失时才用 `smap`，单个空号保持空白。战斗待机沿用每个方向首个有效动作的第一帧。安装器只使用高清包中的战斗动作，缺图清单见 `resource/fight/MISSING.md`。仅放大 2× 龙版独有的地图图块和特效。物品与头像直接补齐。
@@ -35,9 +37,10 @@ D:\games\kys-cpp-dragon-4x\play-dragon.bat
 ```powershell
 ./wasm/build.ps1 -GameDir D:\games\kys-cpp-dragon-4x\game-dragon -SaveId kys-dragon-4x -BuildDir build/web
 python -B wasm/test_package_assets.py
+node --test wasm/test_game_assets.cjs
 ```
 
-将 `build/web/site/` 整体作为静态网站，入口是 `kys.html`。`.wasm` 使用 `application/wasm`，`.pack` 按原字节提供，浏览器负责 gzip 解压。`assets/manifest.json` 应重新验证，带内容摘要的传输包可长期缓存。清单保留桌面版相对路径和文件内容。地图按图号排序后分组，每包目标为 512 KiB，战斗和特效按角色或招式分组。进入场景时按需读取。换版本想沿用同一组网页存档时保留 `SaveId`，不同 MOD 使用不同值。
+将 `build/web/site/` 整体作为静态网站，正常入口是 `kys.html`，实景演示是 `kys.html?showcase=1`。`.wasm` 使用 `application/wasm`，`.pack` 按原字节提供，浏览器负责 gzip 解压。`assets/manifest.json` 应重新验证，带内容摘要的传输包可长期缓存。清单保留桌面版相对路径和文件内容。地图按图号排序后分组，每包目标为 512 KiB，战斗和特效按角色或招式分组。可见图块按需预取，最多同时预取六包。换版本想沿用同一组网页存档时保留 `SaveId`，不同 MOD 使用不同值。
 
 ## 验证
 
