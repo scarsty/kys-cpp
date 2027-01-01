@@ -136,7 +136,7 @@ void TextureGroup::init(const std::string& path, int load_from_path, int load_al
         bool mixed_image_formats = false;
         for (auto& f : files)
         {
-            // A zip can also contain nested groups (e.g. battle/stances/*.png).
+            // Nested images do not belong to this numbered group.
             if (f.find_first_of("/\\") != std::string::npos) { continue; }
             auto ext = strfunc::toLowerCase(filefunc::getFileExt(f));
             if (ext != "png" && ext != "webp")

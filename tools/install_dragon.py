@@ -10,7 +10,7 @@ from zipfile import ZipFile
 from PIL import Image
 
 # Only the art is interchangeable. Keep KYS-CPP's own maps, events, database and UI.
-GROUP = r"resource/(?:smap|mmap|battle(?:/stances)?|head|item|fight/fight\d+|eft/(?:eft\d+|unassigned))"
+GROUP = r"resource/(?:smap|mmap|battle|head|item|fight/fight\d+|eft/(?:eft\d+|unassigned))"
 STANDARD = re.compile(GROUP + r"/(?:\d+(?:_\d+)?\.(?:png|webp)|(?:fightframe|index)\.(?:ka|txt))")
 NUMBERED = re.compile(r"(\d+)(?:_\d+)?\.(?:png|webp)")
 
@@ -51,9 +51,6 @@ def fill_missing(archive, folder):
             return 0
         index.write_bytes(b"".join(struct.pack("<hh", *dst.get(i, (0, 0))) for i in range(max(dst) + 1)))
         table.write_text("".join(f"{i}: {dst[i][0]}, {dst[i][1]}\n" for i in sorted(existing | added)), encoding="ascii")
-        for name in ("fightframe.txt", "fightframe.ka"):
-            if name in old.NameToInfo:
-                (folder / name).write_bytes(old.read(name))
         return len(added)
 
 
@@ -65,7 +62,7 @@ def stage_art(kit, game):
                 if tile.size != (144, 72):
                     raise ValueError(f"{name} is not a 4x tile")
         for entry in source.infolist():
-            if STANDARD.fullmatch(entry.filename):
+            if STANDARD.fullmatch(entry.filename) or entry.filename == "resource/fight/MISSING.md":
                 source.extract(entry, game)
                 count += entry.filename.endswith((".webp", ".png"))
     return count
@@ -81,11 +78,10 @@ def stage_extras(base, game):
                 added += 1
     for group in ("mmap", "smap"):
         added += fill_missing(base / (group + ".zip"), game / group)
-    for group in ("fight", "eft"):
-        for archive in (base / group).glob("*.zip"):
-            folder = game / group / archive.stem
-            if not folder.exists() and re.fullmatch(r"(?:fight|eft|bld)\d+", archive.stem):
-                added += fill_missing(archive, folder)
+    for archive in (base / "eft").glob("*.zip"):
+        folder = game / "eft" / archive.stem
+        if not folder.exists() and re.fullmatch(r"(?:eft|bld)\d+", archive.stem):
+            added += fill_missing(archive, folder)
     return added
 
 

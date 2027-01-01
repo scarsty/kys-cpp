@@ -38,13 +38,19 @@ class InstallTest(unittest.TestCase):
                     z.writestr("8_0.png", image((18, 10), "PNG"))
                     z.writestr("8_1.png", image((18, 10), "PNG"))
                     z.writestr("index.txt", "0: 36, 34\n8: -3, 8\n")
+            with ZipFile(base / "resource/fight/fight101.zip", "w") as z:
+                z.writestr("0.webp", image((8, 8)))
             tile = image((144, 72))
             with ZipFile(kit, "w") as z:
                 for bank in ("smap", "mmap", "battle"):
                     z.writestr(f"resource/{bank}/0.webp", tile)
                     z.writestr(f"resource/{bank}/index.ka", struct.pack("<hh", 72, 68))
-                z.writestr("resource/fight/fight008/0.png", image((12, 20), "PNG"))
+                z.writestr("resource/fight/fight008/0.webp", image((12, 20)))
                 z.writestr("resource/fight/fight008/fightframe.txt", "1, 9\n")
+                z.writestr("resource/fight/fight008/fightframe.ka", struct.pack("<5h", 0, 9, 0, 0, 0))
+                z.writestr("resource/fight/MISSING.md", b"fight101")
+                z.writestr("resource/battle/stances/3113.webp", image((24, 24)))
+                z.writestr("resource/battle/variants/3113-feng-qingyang.webp", image((24, 24)))
                 z.writestr("resource/war.sta", b"wrong engine")
                 z.writestr("save/1.zip", b"wrong save")
             install(base, kit, out, base / "bin")
@@ -53,6 +59,12 @@ class InstallTest(unittest.TestCase):
             self.assertIn("tile_scale = 4", (game / "config/kysmod.ini").read_text())
             self.assertEqual((game / "resource/war.sta").read_bytes(), b"mod")
             self.assertFalse((game / "resource/smap-earth.zip").exists())
+            self.assertFalse((game / "resource/battle/stances").exists())
+            self.assertFalse((game / "resource/battle/variants").exists())
+            self.assertFalse((game / "resource/fight/fight101").exists())
+            self.assertEqual((game / "resource/fight/MISSING.md").read_bytes(), b"fight101")
+            self.assertEqual(struct.unpack("<5h", (game / "resource/fight/fight008/fightframe.ka").read_bytes()),
+                             (0, 9, 0, 0, 0))
             for bank in ("head", "item"):
                 icon = Path("resource") / bank / "1.webp"
                 self.assertEqual((game / icon).read_bytes(), (base / icon).read_bytes())

@@ -114,7 +114,8 @@ void BattleSceneAct::drawClassicPresentation()
             info.p.x += -2.5 + rand_.rand() * 5;
         }
         r->FaceTowards = realTowardsToFaceTowards(r->RealTowards);
-        info.texture = fighterTexture(r, calRolePic(r, r->ActType, r->ActFrame), r->FaceTowards);
+        info.texture = TextureManager::getInstance()->getTexture(
+            std::format("fight/fight{:03}", r->HeadID), calRolePic(r, r->ActType, r->ActFrame));
         if (r->Dead)
         {
             info.rot = r->FaceTowards >= 2 ? 90 : 270;
@@ -566,7 +567,8 @@ void BattleSceneAct::drawPaperPresentation()
         {
             r->FaceTowards = realTowardsToCameraFaceTowards(r->RealTowards, view_dir, paper_right, r->FaceTowards);
         }
-        sprite.tex = fighterTexture(r, calRolePic(r, r->ActType, r->ActFrame), r->FaceTowards);
+        sprite.tex = TextureManager::getInstance()->getTexture(
+            std::format("fight/fight{:03}", r->HeadID), calRolePic(r, r->ActType, r->ActFrame));
         sprite.anchor = to_paper_anchor(r->Pos);
         sprite.alpha = r->Attention ? 255 - r->Attention * 4 : 255;
         sprite.turn = r->Dead ? 0 : 1;

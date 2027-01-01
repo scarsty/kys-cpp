@@ -19,8 +19,6 @@ def asset_group(relative):
     if folder == "resource":
         if len(parts) > 2 and parts[0] in ("fight", "eft"):
             return folder, parts[0], parts[1]  # Keep one actor or effect with its frame tables.
-        if len(parts) > 2 and parts[1] == "stances":
-            return folder, parts[0], parts[1]
         return folder, parts[0] if len(parts) > 1 else relative.stem
     if folder == "save":
         stem = relative.stem.lower()
