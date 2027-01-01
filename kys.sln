@@ -4,12 +4,18 @@ VisualStudioVersion = 17.14.36202.13 d17.14
 MinimumVisualStudioVersion = 10.0.40219.1
 Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "kys", "src\kys.vcxproj", "{0B2302D7-3C55-442F-8F3E-764B54328B45}"
 EndProject
+Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "kys-map-effects", "kys-map-effects\kys-map-effects.vcxproj", "{AB83D256-E6E0-47F5-B6F3-BBB273F03414}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|x64 = Debug|x64
 		Release|x64 = Release|x64
 	EndGlobalSection
 	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{AB83D256-E6E0-47F5-B6F3-BBB273F03414}.Debug|x64.ActiveCfg = Debug|x64
+		{AB83D256-E6E0-47F5-B6F3-BBB273F03414}.Debug|x64.Build.0 = Debug|x64
+		{AB83D256-E6E0-47F5-B6F3-BBB273F03414}.Release|x64.ActiveCfg = Release|x64
+		{AB83D256-E6E0-47F5-B6F3-BBB273F03414}.Release|x64.Build.0 = Release|x64
 		{0B2302D7-3C55-442F-8F3E-764B54328B45}.Debug|x64.ActiveCfg = Debug|x64
 		{0B2302D7-3C55-442F-8F3E-764B54328B45}.Debug|x64.Build.0 = Debug|x64
 		{0B2302D7-3C55-442F-8F3E-764B54328B45}.Release|x64.ActiveCfg = Release|x64

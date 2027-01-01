@@ -4,3 +4,6 @@
 [submodule "cifa"]
 	path = cifa
 	url = https://github.com/scarsty/cifa
+[submodule "kys-map-effects"]
+	path = kys-map-effects
+	url = https://github.com/fyt000/kys-map-effects.git

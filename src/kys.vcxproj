@@ -69,7 +69,7 @@
       <WarningLevel>Level3</WarningLevel>
       <Optimization>Disabled</Optimization>
       <PreprocessorDefinitions>WITH_SMALLPOT1;WIN32;WITH_NETWORK;_DEBUG;_CONSOLE;NOMINMAX;%(PreprocessorDefinitions)</PreprocessorDefinitions>
-      <AdditionalIncludeDirectories>../mod;.;\project\microsoft\vcpkg\installed\x64-windows\include\opencv4;../mlcc;../cifa</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>../mod;.;\project\microsoft\vcpkg\installed\x64-windows\include\opencv4;../mlcc;../cifa;../kys-map-effects/include</AdditionalIncludeDirectories>
       <MultiProcessorCompilation>true</MultiProcessorCompilation>
       <LanguageStandard>stdcpplatest</LanguageStandard>
       <AdditionalOptions>/source-charset:utf-8 /execution-charset:utf-8 /wd4244 /wd4267 /wd4305 %(AdditionalOptions)</AdditionalOptions>
@@ -93,7 +93,7 @@
       <FunctionLevelLinking>true</FunctionLevelLinking>
       <IntrinsicFunctions>true</IntrinsicFunctions>
       <PreprocessorDefinitions>WITH_SMALLPOT1;WITH_NETWORK;WIN32;NDEBUG;_CONSOLE;%(PreprocessorDefinitions)</PreprocessorDefinitions>
-      <AdditionalIncludeDirectories>../mod;.;\project\microsoft\vcpkg\installed\x64-windows\include\opencv4;../mlcc;../cifa</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>../mod;.;\project\microsoft\vcpkg\installed\x64-windows\include\opencv4;../mlcc;../cifa;../kys-map-effects/include</AdditionalIncludeDirectories>
       <MultiProcessorCompilation>true</MultiProcessorCompilation>
       <LanguageStandard>stdcpplatest</LanguageStandard>
       <AdditionalOptions>/source-charset:utf-8 /execution-charset:utf-8 /wd4244 /wd4267 /wd4305 %(AdditionalOptions)</AdditionalOptions>
@@ -175,12 +175,16 @@
     <ClCompile Include="TitleScene.cpp" />
     <ClCompile Include="kys.cpp" />
     <ClCompile Include="MainScene.cpp" />
+    <ClCompile Include="MapCapture.cpp" />
+    <ClCompile Include="MapEffects.cpp" />
+    <ClCompile Include="MapShowcase.cpp" />
     <ClCompile Include="MainScenePaper.cpp" />
     <ClCompile Include="Menu.cpp" />
     <ClCompile Include="Point.cpp" />
     <ClCompile Include="Save.cpp" />
     <ClCompile Include="Scene.cpp" />
     <ClCompile Include="TextureManager.cpp" />
+    <ClCompile Include="SpriteMetadata.cpp" />
     <ClCompile Include="Types.cpp" />
     <ClCompile Include="UIItem.cpp" />
     <ClCompile Include="UIKeyConfig.cpp" />
@@ -207,6 +211,7 @@
     <ClInclude Include="Engine.h" />
     <ClInclude Include="GameEventQueue.h" />
     <ClInclude Include="TextureManager.h" />
+    <ClInclude Include="SpriteMetadata.h" />
     <ClInclude Include="..\mlcc\filefunc.h" />
     <ClInclude Include="..\mlcc\INIReader.h" />
     <ClInclude Include="..\mlcc\PotConv.h" />
@@ -256,6 +261,7 @@
     <ClInclude Include="UI.h" />
     <ClInclude Include="TitleScene.h" />
     <ClInclude Include="MainScene.h" />
+    <ClInclude Include="MapEffects.h" />
     <ClInclude Include="McpServer.h" />
     <ClInclude Include="MainScenePaper.h" />
     <ClInclude Include="Menu.h" />
@@ -284,6 +290,11 @@
   </ItemGroup>
   <ItemGroup>
     <Text Include="CMakeLists.txt" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\kys-map-effects\kys-map-effects.vcxproj">
+      <Project>{AB83D256-E6E0-47F5-B6F3-BBB273F03414}</Project>
+    </ProjectReference>
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">

@@ -52,6 +52,15 @@
     <ClCompile Include="Cloud.cpp">
       <Filter>scene</Filter>
     </ClCompile>
+    <ClCompile Include="MapCapture.cpp">
+      <Filter>scene</Filter>
+    </ClCompile>
+    <ClCompile Include="MapEffects.cpp">
+      <Filter>scene</Filter>
+    </ClCompile>
+    <ClCompile Include="MapShowcase.cpp">
+      <Filter>scene</Filter>
+    </ClCompile>
     <ClCompile Include="MainScene.cpp">
       <Filter>scene</Filter>
     </ClCompile>
@@ -175,6 +184,9 @@
     <ClCompile Include="Point.cpp">
       <Filter>point</Filter>
     </ClCompile>
+    <ClCompile Include="SpriteMetadata.cpp">
+      <Filter>texture</Filter>
+    </ClCompile>
     <ClCompile Include="TextureManager.cpp">
       <Filter>texture</Filter>
     </ClCompile>
@@ -282,6 +294,9 @@
     </ClInclude>
     <ClInclude Include="GameUtil.h">
       <Filter>util</Filter>
+    </ClInclude>
+    <ClInclude Include="MapEffects.h">
+      <Filter>scene</Filter>
     </ClInclude>
     <ClInclude Include="MainScene.h">
       <Filter>scene</Filter>
@@ -456,6 +471,9 @@
     </ClInclude>
     <ClInclude Include=".\..\mlcc\ZipFile2.h">
       <Filter>mlcc</Filter>
+    </ClInclude>
+    <ClInclude Include="SpriteMetadata.h">
+      <Filter>texture</Filter>
     </ClInclude>
     <ClInclude Include="TextureManager.h">
       <Filter>texture</Filter>

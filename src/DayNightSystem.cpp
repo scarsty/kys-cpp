@@ -1,6 +1,8 @@
 #include "DayNightSystem.h"
 
 #include "GameUtil.h"
+#include "MapEffects.h"
+#include <kys/map_effects/options.hpp>
 #include "Random.h"
 
 #include <algorithm>
@@ -69,6 +71,11 @@ float DayNightSystem::getTimeOfDay() const
     int mode = timeMode();
     if (mode == 1) { return 0.5f; }
     if (mode == 2) { return 0.0f; }
+    if (mode == 3) { return 0.75f; }
+    if (MapEffects::enabled())
+    {
+        return float(kys::map_effects::cycleTime(SDL_GetTicks()));
+    }
     return time_of_day_ < 0.0f ? 0.5f : time_of_day_;
 }
 
