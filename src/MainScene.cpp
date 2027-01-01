@@ -117,10 +117,10 @@ void MainScene::draw()
     }
     else { man_pic_ = MAN_PIC_0 + towards_ * MAN_PIC_COUNT + step_; }
     Engine::getInstance()->setRenderMainTexture();
-    bool enhanced = MapEffects::world({ man_x_, man_y_, man_pic_, walking_ ? getWalkOffset() : Point{} });
-    cloud_group_->setVisible(!enhanced);
-    Weather::getInstance()->setRenderedByMap(enhanced);
-    if (enhanced)
+    map_effects_drawn_ = MapEffects::world({ man_x_, man_y_, man_pic_, walking_ ? getWalkOffset() : Point{} });
+    cloud_group_->setVisible(!map_effects_drawn_);
+    Weather::getInstance()->setRenderedByMap(map_effects_drawn_);
+    if (map_effects_drawn_)
     {
         drawTravelCursor(man_x_, man_y_, 0);
         return;
@@ -267,7 +267,6 @@ void MainScene::draw()
 void MainScene::backRun()
 {
     rest_time_++;    //只要出现走动，rest_time就会清零
-    if (MapEffects::enabled()) { return; }
     //云的贴图
     auto offset = walking_ ? getWalkOffset() : Point{ 0, 0 };
     view_cloud_ = cloud_group_->setPositionOnScreen(man_x_, man_y_, render_center_x_ + offset.x, render_center_y_ + offset.y);

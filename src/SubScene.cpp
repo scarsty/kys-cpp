@@ -112,19 +112,19 @@ void SubScene::prepareGroundBorder()
 
 void SubScene::draw()
 {
-    bool enhanced = false;
+    map_effects_drawn_ = false;
     if (MapEffects::enabled() && !isOutLine(man_x_, man_y_))
     {
         Engine::getInstance()->setRenderMainTexture();
         man_pic_ = force_man_pic_ == -1 ? calManPic() : force_man_pic_;
         double rise = submap_info_->BuildingHeight(man_x_, man_y_);
         if (walking_) { rise += (submap_info_->BuildingHeight(walk_to_.x, walk_to_.y) - rise) * walk_progress_; }
-        enhanced = MapEffects::scene(*submap_info_, submap_id_,
+        map_effects_drawn_ = MapEffects::scene(*submap_info_, submap_id_,
             { view_x_, view_y_, man_pic_ > 0 ? man_pic_ : -1, walking_ ? getWalkOffset() : Point{} },
             man_x_, man_y_, int(std::lround(rise)));
     }
-    Weather::getInstance()->setRenderedByMap(enhanced);
-    if (enhanced)
+    Weather::getInstance()->setRenderedByMap(map_effects_drawn_);
+    if (map_effects_drawn_)
     {
         if (!isOutLine(cursor_x_, cursor_y_))
         {

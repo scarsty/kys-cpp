@@ -149,6 +149,7 @@ protected:
     void renderLanternScene(Point position);
     // Walking maps can use Dragon's reference framing at either effect setting.
     int travel_width_ = 0;
+    bool map_effects_drawn_ = false;
     void beginClassicMap();
     void drawTravelCursor(int viewX, int viewY, int elevation);
     virtual bool usesSmoothWalking() const { return false; }

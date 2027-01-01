@@ -472,7 +472,7 @@ Point Scene::getMousePosition(int mouse_x, int mouse_y, int view_x, int view_y)
     Engine::getInstance()->getUISize(w, h);
     double mouse_x1 = mouse_x * render_center_x_ * 2.0 / w;
     double mouse_y1 = mouse_y * render_center_y_ * 2.0 / h;
-    if (travel_width_ && MapEffects::enabled())
+    if (map_effects_drawn_)
     {
         mouse_x1 -= 4;
         mouse_y1 -= 4;

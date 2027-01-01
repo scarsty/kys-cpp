@@ -112,7 +112,7 @@ public:
 
     void draw() override
     {
-        map->draw();
+        map->drawPreview();
         if (!bar) { return; }
         auto engine = Engine::getInstance();
         auto font = Font::getInstance();

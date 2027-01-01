@@ -66,6 +66,13 @@ public:
 
     static void drawAll();
 
+    // Advance the visual subtree without dispatching input or running gameplay.
+    void drawPreview()
+    {
+        backRunSelfChilds();
+        drawSelfChilds();
+    }
+
     static void notifyWindowResized();
 
     static void addIntoDrawTop(std::shared_ptr<RunNode> element) { root_.push_back(element); }
