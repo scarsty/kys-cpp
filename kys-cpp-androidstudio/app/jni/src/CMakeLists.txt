@@ -150,6 +150,7 @@ endif()
 
 set(CMAKE_CXX_FLAGS "-O2 -std=c++23 -pthread -DNDEBUG")
 
+add_subdirectory("${KYS_ROOT_DIR}/kys-map-effects" kys-map-effects)
 add_library(kys_cpp SHARED
         "${KYS_SRC_DIR}/Application.cpp"
         "${KYS_SRC_DIR}/Audio.cpp"
@@ -181,6 +182,9 @@ add_library(kys_cpp SHARED
         "${KYS_SRC_DIR}/InputBox.cpp"
         "${KYS_SRC_DIR}/kys.cpp"
         "${KYS_SRC_DIR}/MainScene.cpp"
+        "${KYS_SRC_DIR}/MapCapture.cpp"
+        "${KYS_SRC_DIR}/MapEffects.cpp"
+        "${KYS_SRC_DIR}/MapShowcase.cpp"
         "${KYS_SRC_DIR}/MainScenePaper.cpp"
         "${KYS_SRC_DIR}/McpServer.cpp"
         "${KYS_SRC_DIR}/Menu.cpp"
@@ -205,6 +209,7 @@ add_library(kys_cpp SHARED
         "${KYS_SRC_DIR}/TeamMenu.cpp"
         "${KYS_SRC_DIR}/TextBox.cpp"
         "${KYS_SRC_DIR}/TextBoxRoll.cpp"
+        "${KYS_SRC_DIR}/SpriteMetadata.cpp"
         "${KYS_SRC_DIR}/TextureManager.cpp"
         "${KYS_SRC_DIR}/TitleScene.cpp"
         "${KYS_SRC_DIR}/Types.cpp"
@@ -255,8 +260,9 @@ set(_thirdparty_include_candidates
 foreach(_inc IN LISTS _thirdparty_include_candidates)
     if(EXISTS "${_inc}")
         target_include_directories(kys_cpp PRIVATE "${_inc}")
+        target_include_directories(kys_map_effects PRIVATE "${_inc}")
     endif()
 endforeach()
 
 target_link_directories(kys_cpp PRIVATE "${VCPKG_DYNAMIC_LIB_DIR}" "${KYS_ANDROID_LIB_DIR}")
-target_link_libraries(kys_cpp PRIVATE SDL3::SDL3 sqlite3 yaml-cpp iconv ${_sdl_optional_libs} m log)
+target_link_libraries(kys_cpp PRIVATE kys::map_effects SDL3::SDL3 sqlite3 yaml-cpp iconv ${_sdl_optional_libs} m log)

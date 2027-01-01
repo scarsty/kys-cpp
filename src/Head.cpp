@@ -1,5 +1,6 @@
 ﻿#include "Head.h"
 #include "Font.h"
+#include "SpriteMetadata.h"
 #include "GameUtil.h"
 #include "Save.h"
 #include "TextureManager.h"
@@ -77,7 +78,7 @@ void Head::draw()
             alpha_text = 128;
             alpha_ribbon = 96;
         }
-        TextureManager::getInstance()->renderTexture("head", role_->HeadID, x_ + 10, y_, { color, 255, 0.5, 0.5 });
+        TextureManager::getInstance()->renderTexture(SpriteMetadata::portrait(role_->ID, role_->HeadID), x_ + 10, y_, { color, 255, 0.5, 0.5 });
         if (!text_.empty())
         {
             font->drawWithBox(text_, font_size_, x_ + text_x_, y_ + text_y_, color_normal_, 255, 192);

@@ -37,7 +37,7 @@ private:
 
     static constexpr int ROW_WIDTH = 180;
     static constexpr int ROW_HEIGHT = 28;
-    static constexpr int ROW_GAP = 36;
+    int row_gap_ = 36;
     static constexpr int ARROW_WIDTH = 16;
     static constexpr int ARROW_LEFT_OFFSET = 150;
     static constexpr int ARROW_RIGHT_OFFSET = 250;

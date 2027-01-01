@@ -13,6 +13,22 @@ from PIL import Image
 GROUP = r"resource/(?:smap|mmap|battle(?:/stances)?|head|item|fight/fight\d+|eft/(?:eft\d+|unassigned))"
 STANDARD = re.compile(GROUP + r"/(?:\d+(?:_\d+)?\.(?:png|webp)|(?:fightframe|index)\.(?:ka|txt))")
 NUMBERED = re.compile(r"(\d+)(?:_\d+)?\.(?:png|webp)")
+SIDECAR = re.compile(
+    r"biomes/[\w-]+\.(?:json|png|md)|resource/pack\.json|resource/eft/index\.json|"
+    + GROUP + r"/(?:(?:index|anchors)\.json|(?:masks/\d+|variants/\d+(?:-[a-z0-9_-]+)?|connected/\d+-\d+)\.(?:png|webp))"
+)
+
+
+def dragon_roles():
+    """Shared-head choices for this edition, kept in the game's editable INI."""
+    choices = {111: "you-ju", 451: "gao-sanniang", 452: "fan-yifei", 453: "lu-zhengping",
+               454: "feng-liang", 458: "xie-feng", 459: "shi-huolong", 460: "wang-retainer"}
+    for first, last, key in ((441, 446, "soldier"), (447, 450, "palace-guard"), (455, 457, "ding-retainer"),
+                             (461, 478, "wood"), (479, 496, "bronze"), (497, 515, "ninja")):
+        choices.update(dict.fromkeys(range(first, last + 1), key))
+    choices.update({i: f"jinlong-{i}" for i in range(578, 589)})
+    return ("\n[dragon_role_fighters]\nR140 = feng-qingyang\n\n[dragon_role_portraits]\n"
+            + "".join(f"R{i} = {key}\n" for i, key in sorted(choices.items())))
 
 
 def offsets(binary, text):
@@ -57,7 +73,7 @@ def fill_missing(archive, folder):
         return len(added)
 
 
-def stage_art(kit, game):
+def stage_art(kit, game, extras=True):
     count = 0
     with ZipFile(kit) as source:
         for name in ("resource/smap/0.webp", "resource/mmap/0.webp", "resource/battle/0.webp"):
@@ -68,6 +84,8 @@ def stage_art(kit, game):
             if STANDARD.fullmatch(entry.filename):
                 source.extract(entry, game)
                 count += entry.filename.endswith((".webp", ".png"))
+            elif extras and SIDECAR.fullmatch(entry.filename):
+                source.extract(entry, game)
     return count
 
 
@@ -89,7 +107,7 @@ def stage_extras(base, game):
     return added
 
 
-def install(base, kit, output, binaries):
+def install(base, kit, output, binaries, extras=True):
     if output.exists() or any(path.resolve().is_relative_to(output.resolve()) or
                               output.resolve().is_relative_to(path.resolve()) for path in (base, binaries)):
         raise ValueError("Choose a new directory outside the source game and binaries")
@@ -100,12 +118,15 @@ def install(base, kit, output, binaries):
     for key, value in (("render_width", 1920), ("render_height", 1080)):
         if not re.search(rf"(?im)^{key}\s*=", config):
             config = config.replace("tile_scale = 4", f"tile_scale = 4\n{key} = {value}")
+    if extras:
+        config = config.replace("tile_scale = 4", "tile_scale = 4\ndragon_art = 1")
+        config += dragon_roles()
     if not (binaries / "kys.exe").is_file():
         raise FileNotFoundError(binaries / "kys.exe")
 
     game = output / "game-dragon"
     output.mkdir(parents=True)
-    images = stage_art(kit, game)
+    images = stage_art(kit, game, extras)
     extra = stage_extras(base / "resource", game / "resource")
     for folder in ("cc", "font", "list", "music", "script", "sound", "voice", "resource/cloud", "resource/title"):
         if (base / folder).is_dir():
@@ -122,6 +143,9 @@ def install(base, kit, output, binaries):
         shutil.copyfile(file, output / "bin" / file.name)
     (output / "play-dragon.bat").write_text(
         '@echo off\ncd /d "%~dp0bin"\nkys.exe "../game-dragon" %*\n', encoding="ascii")
+    if extras and (game / "biomes/biome.json").is_file():
+        (output / "demo-effects.bat").write_text(
+            '@echo off\ncall "%~dp0play-dragon.bat" --showcase\n', encoding="ascii")
     print(f"{images} numbered HD images and {extra} reference-only sprites in {output}")
 
 
@@ -131,5 +155,6 @@ if __name__ == "__main__":
     parser.add_argument("kit", type=Path, help="KYS-Dragon-HD.zip")
     parser.add_argument("output", type=Path, help="new installation folder")
     parser.add_argument("--bin", type=Path, default=Path(__file__).resolve().parents[1] / "x64/Release")
+    parser.add_argument("--numbered-only", action="store_true", help="omit Dragon metadata and biomes")
     args = parser.parse_args()
-    install(args.base, args.kit, args.output, args.bin)
+    install(args.base, args.kit, args.output, args.bin, not args.numbered_only)

@@ -4,6 +4,7 @@
 #include "UIRenderer.h"
 #include "filefunc.h"
 #include "strfunc.h"
+#include <bit>
 
 void TextureWarpper::setTex(Texture* t)
 {
@@ -132,6 +133,8 @@ void TextureGroup::init(const std::string& path, int load_from_path, int load_al
         }
 
         int max_num = -1;
+        std::vector<int> numbered;
+        std::map<int, unsigned> frames;
         std::string image_ext;
         bool mixed_image_formats = false;
         for (auto& f : files)
@@ -157,6 +160,12 @@ void TextureGroup::init(const std::string& path, int load_from_path, int load_al
             if (!nums.empty())
             {
                 max_num = (std::max)(max_num, nums[0]);
+                if (nums[0] >= 0 && name == std::to_string(nums[0])) { numbered.push_back(nums[0]); }
+                else if (nums.size() == 2 && nums[0] >= 0 && unsigned(nums[1]) < TextureWarpper::SUB_TEXTURE_COUNT
+                    && name == std::to_string(nums[0]) + "_" + std::to_string(nums[1]))
+                {
+                    frames[nums[0]] |= 1u << nums[1];
+                }
             }
         }
         if (mixed_image_formats)
@@ -177,6 +186,11 @@ void TextureGroup::init(const std::string& path, int load_from_path, int load_al
             group_[i]->dy = 0;
             group_[i]->group_info_ = &info_;
             group_[i]->num_ = i;
+        }
+        for (int id : numbered) { group_[id]->numbered = true; }
+        for (const auto& [id, mask] : frames)
+        {
+            if (!group_[id]->numbered) { group_[id]->numbered_frames = std::countr_one(mask); }
         }
 
         std::string index_txt;
@@ -280,6 +294,26 @@ TextureWarpper* TextureManager::getTexture(const std::string& path, int num)
     }
     auto& t = v.group_[num];
     return t;
+}
+
+std::optional<std::string> TextureManager::readArchive(const std::string& relative)
+{
+    auto split = relative.find('/');
+    if (split == std::string::npos) { return std::nullopt; }
+    // A fighter's group is fight/fightNNN. Masks and variants belong to
+    // the group that contains their index. Never treat them as separate ZIPs.
+    if (relative.starts_with("fight/") || relative.starts_with("eft/eft") || relative.starts_with("battle/stances/"))
+    {
+        auto nested = relative.find('/', split + 1);
+        if (nested != std::string::npos)
+        {
+            auto group = getTextureGroup(relative.substr(0, nested));
+            if (group->info_.zip.opened()) { return group->getFileContent(relative.substr(nested + 1)); }
+        }
+    }
+    auto group = getTextureGroup(relative.substr(0, split));
+    if (!group->info_.zip.opened()) { return std::nullopt; }
+    return group->getFileContent(relative.substr(split + 1));
 }
 
 TextureWarpper* TextureManager::getBattleTile(int num)
