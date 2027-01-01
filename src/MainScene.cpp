@@ -1,12 +1,12 @@
 ﻿#include "MainScene.h"
 #include "Console.h"
 #include "DayNightSystem.h"
-#include "MapEffects.h"
 #include "Fade.h"
 #include "Font.h"
 #include "GameUtil.h"
 #include "GrpIdxFile.h"
 #include "MainScenePaper.h"
+#include "MapEffects.h"
 #include "Random.h"
 #include "Save.h"
 #include "SubScene.h"
@@ -115,7 +115,10 @@ void MainScene::draw()
     {
         man_pic_ = REST_PIC_0 + towards_ * REST_PIC_COUNT + (rest_time_ - BEGIN_REST_TIME) / REST_INTERVAL % REST_PIC_COUNT;
     }
-    else { man_pic_ = MAN_PIC_0 + towards_ * MAN_PIC_COUNT + step_; }
+    else
+    {
+        man_pic_ = MAN_PIC_0 + towards_ * MAN_PIC_COUNT + step_;
+    }
     Engine::getInstance()->setRenderMainTexture();
     map_effects_drawn_ = MapEffects::world({ man_x_, man_y_, man_pic_, walking_ ? getWalkOffset() : Point{} });
     cloud_group_->setVisible(!map_effects_drawn_);
@@ -142,43 +145,6 @@ void MainScene::draw()
     //TextureManager::getInstance()->renderTexture("mmap", 0, 0, 0);
     Engine::getInstance()->fillColor({ 0, 0, 0, 255 }, 0, 0, -1, -1);
 
-    //新的画地面方法
-    bool baked_ground = !travel_width_ && TextureManager::getInstance()->getTextureGroupCount("mmap-earth") > 0;
-    if (baked_ground)
-    {
-        const int earth_size = TILE_W * 480 * 2;
-        auto pe = getWalkingPositionOnRender(0, 0);
-        int earth_x = pe.x - earth_size / 2;
-        int earth_y = pe.y - TILE_H * 2 + 1;
-        int view_w, view_h;
-        Engine::getInstance()->getAssistTextureSize("scene", view_w, view_h);
-        Engine::getInstance()->createAssistTexture("temp", view_w, view_h);
-        Engine::getInstance()->setRenderTarget("temp");
-        for (int i = 0; i < 8; i++)
-        {
-            for (int j = 0; j < 8; j++)
-            {
-                int x = i * earth_size / 8 + earth_x;
-                int y = j * earth_size / 8 / 2 + earth_y;
-                int w = earth_size / 8;
-                int h = earth_size / 8 / 2;
-                if (x > view_w || y > view_h || x + w < 0 || y + h < 0)
-                {
-                    continue;
-                }
-                TextureManager::getInstance()->renderTexture("mmap-earth", i + j * 8, i * earth_size / 8 + earth_x, j * earth_size / 8 / 2 + earth_y);
-            }
-        }
-        Engine::getInstance()->setRenderTarget("scene");
-        std::vector<float> brightness_v(4, 0);
-        brightness_v[0] = 0.5f;
-        brightness_v[2] = 0;
-        std::vector<Color> color_v(4, ambient_color);
-        auto temp_texture = Engine::getInstance()->getTexture("temp");
-        Rect r = { 0, 0, view_w, view_h };
-        Engine::getInstance()->renderTextureLight(temp_texture, nullptr, &r, color_v, brightness_v);
-    }
-
     //下面的15是下方较高贴图的余量，其余场景同
     for (int sum = -view_sum_region_; sum <= view_sum_region_ + 15; sum++)
     {
@@ -193,22 +159,18 @@ void MainScene::draw()
             if (!isOutLine(ix, iy))
             {
                 //共分3层，地面，表面，建筑，主角包括在建筑中
-                if (!baked_ground)
+                if (earth_layer_.data(ix, iy).getTexture())
                 {
-                    //调试模式下不画出地面，图的数量太多占用CPU很大--取消
-                    if (earth_layer_.data(ix, iy).getTexture())
-                    {
-                        TextureManager::getInstance()->renderTexture(earth_layer_.data(ix, iy).getTexture(), p.x, p.y, { ambient_color });
-                    }
-                    else if (TILE_W == 4 * TILE_W_0)
-                    {
-                        // MMAP zero is the open water base, unlike a blank wall.
-                        TextureManager::getInstance()->renderTexture("mmap", 0, p.x, p.y, { ambient_color });
-                    }
-                    if (surface_layer_.data(ix, iy).getTexture())
-                    {
-                        TextureManager::getInstance()->renderTexture(surface_layer_.data(ix, iy).getTexture(), p.x, p.y, { ambient_color });
-                    }
+                    TextureManager::getInstance()->renderTexture(earth_layer_.data(ix, iy).getTexture(), p.x, p.y, { ambient_color });
+                }
+                else if (TILE_W == 4 * TILE_W_0)
+                {
+                    // MMAP zero is the open water base, unlike a blank wall.
+                    TextureManager::getInstance()->renderTexture("mmap", 0, p.x, p.y, { ambient_color });
+                }
+                if (surface_layer_.data(ix, iy).getTexture())
+                {
+                    TextureManager::getInstance()->renderTexture(surface_layer_.data(ix, iy).getTexture(), p.x, p.y, { ambient_color });
                 }
                 if (building_layer_.data(ix, iy).getTexture())
                 {

@@ -8,7 +8,7 @@
 
 ![龙版小村开场](../pic/dragon-4x.png)
 
-带有地貌和角色标注的游戏包可开启[环境效果](Dragon-biomes.md)。普通编号图库按下列步骤配置即可。
+带有地貌和角色标注的游戏包可开启[环境效果](Dragon-biomes.md)。Dragon 高清包使用地图数据驱动的编号图运行时拼合，不需要主地图或场景的整图地面资源。普通编号图库按下列步骤配置即可。
 
 ## 给 MOD 作者
 
@@ -23,10 +23,17 @@ render_height = 1080
 ```
 
 - 场景和战场共用 `resource/smap/`，大地图用 `resource/mmap/`。战场布局仍来自 `warfld.idx` 和 `warfld.grp`。头像、物品、战斗和特效分别放在 `resource/` 下的 `head/`、`item/`、`fight/fightNNN/`、`eft/eftNNN/`。
-- 同组图片统一使用 WebP 或 PNG。默认设置 `png_from_path = 0` 优先打开同名 ZIP，图片和索引应放在 ZIP 根目录。更换倍率时移走旧版预绘地面 `*-earth`。全散图设置会跳过所有图库 ZIP。
+- 同组图片统一使用 WebP 或 PNG。默认设置 `png_from_path = 0` 优先打开同名 ZIP，图片和索引应放在 ZIP 根目录。Dragon 高清包使用 `resource/pack.json` 和各图库的 `index.json` 描述图号、图片路径、尺寸、倍率、锚点以及可选的地图覆盖关系；全散图设置会跳过所有图库 ZIP。
 - 替换地图图块时按图号命名，如 `154.webp`。动画从 `154_0.webp` 起连续编号，最多 10 帧，每帧 100 毫秒。单图优先，换成动画时要移开同号单图。各帧共用一组偏移。
 - `index.txt` 每行写 `编号: x, y`，优先于 `index.ka`。二进制索引在 `4 × 图号` 处存两个小端有符号 16 位整数。两者都是物理像素偏移。
+- Dragon 的 `index.json` 是独立的高清元数据格式，不是 `index.txt` 或 `index.ka` 的替代偏移表。地图图库使用 `sprites` 数组中的 `id` 绑定地图图号，`image` 指向 `mmap/` 或 `smap/` 图片，`width`、`height`、`scale` 记录源图尺寸和倍率，`x`、`y` 记录逻辑像素锚点；`world.overviewIndex`、`world.coveredCells` 和 `tilesets` 等字段用于主地图覆盖关系和场景连接地形。缺少这些可选字段时仍可使用标准编号图和传统偏移。
 - 每个战斗组包含编号图、`index.ka` 和 `fightframe.txt`。动作表每行写 `动作编号, 每方向帧数`，未列出的动作没有帧。待机显示当前方向首个有效动作的第一帧。
+
+### Dragon 运行时绘制
+
+主地图仍由 `earth.002`、`surface.002`、`building.002` 和建筑坐标层决定布局。Dragon 渲染器按图号取用 `mmap` 高清图块，在摄像机附近合成并缓存地图画面；`mmap/index.json` 可补充尺寸和覆盖范围。场景与传统平面战场在本项目中共用 `smap` 图库，但分别使用自己的地图布局和遮挡规则。水面动画、连接地形、光照、反射和天气均在运行时处理，无需预绘整张地面图。字段示例及兼容规则见[图片资源](图片资源.md#dragon-高清方案)。
+
+动画图块可写成 `154.webp` 或 `154_0.webp`、`154_1.webp` 等序列。单图优先，序列最多 10 帧；索引中的尺寸、倍率和锚点对同一编号的所有帧保持一致。
 
 ## WebAssembly
 

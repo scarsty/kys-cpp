@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Export ground-only isometric maps using mmap1x.zip and smap1x.zip."""
+"""Export scene and battle ground maps using smap1x.zip."""
 
 from __future__ import annotations
 
@@ -17,14 +17,8 @@ MAP_TILE_SIZE = 36
 MAP_HALF_WIDTH = MAP_TILE_SIZE // 2
 MAP_HALF_HEIGHT = 9
 SCENE_SIZE = 64
-MAIN_MAP_SIZE = 480
-MAIN_MAP_SPLIT = 8
 TILEMAP_WIDTH = MAP_HALF_WIDTH * (SCENE_SIZE - 1) * 2 + MAP_TILE_SIZE
 TILEMAP_HEIGHT = MAP_HALF_HEIGHT * SCENE_SIZE * 2
-MAIN_MAP_WIDTH = MAP_TILE_SIZE * MAIN_MAP_SIZE
-MAIN_MAP_HEIGHT = MAP_HALF_HEIGHT * MAIN_MAP_SIZE * 2
-MAIN_MAP_TILE_WIDTH = MAIN_MAP_WIDTH // MAIN_MAP_SPLIT
-MAIN_MAP_TILE_HEIGHT = MAIN_MAP_HEIGHT // MAIN_MAP_SPLIT
 
 
 DrawCommand = tuple[Image.Image, tuple[int, int]]
@@ -144,12 +138,6 @@ def tile_position(x: int, y: int, info: TileInfo) -> tuple[int, int]:
             x * MAP_HALF_HEIGHT + y * MAP_HALF_HEIGHT - info.y)
 
 
-def main_map_tile_position(x: int, y: int, info: TileInfo) -> tuple[int, int]:
-    center_x = MAP_HALF_WIDTH * (MAIN_MAP_SIZE - 1)
-    return (center_x - x * MAP_HALF_WIDTH + y * MAP_HALF_WIDTH - info.x,
-            x * MAP_HALF_HEIGHT + y * MAP_HALF_HEIGHT - info.y)
-
-
 def build_ground_commands(grid: list[list[int]], tiles: TileArchive, skip_nonpositive: bool = False) -> list[DrawCommand]:
     commands: list[DrawCommand] = []
     size = len(grid)
@@ -162,25 +150,6 @@ def build_ground_commands(grid: list[list[int]], tiles: TileArchive, skip_nonpos
                 continue
             image, info = tile
             commands.append((image, tile_position(x, y, info)))
-    return commands
-
-
-def build_main_map_commands(
-    earth: list[list[int]],
-    surface: list[list[int]],
-    tiles: TileArchive,
-) -> list[DrawCommand]:
-    commands: list[DrawCommand] = []
-    for x in range(MAIN_MAP_SIZE):
-        for y in range(MAIN_MAP_SIZE):
-            for tile_value in (earth[x][y], surface[x][y]):
-                if tile_value <= 0:
-                    continue
-                tile = tiles.get(tile_value // 2)
-                if tile is None:
-                    continue
-                image, info = tile
-                commands.append((image, main_map_tile_position(x, y, info)))
     return commands
 
 
@@ -208,16 +177,6 @@ def render_fixed_commands(commands: list[DrawCommand], width: int, height: int) 
     return canvas
 
 
-def pad_for_split(canvas: Image.Image, split: int) -> Image.Image:
-    width = ((canvas.width + split - 1) // split) * split
-    height = ((canvas.height + split - 1) // split) * split
-    if width == canvas.width and height == canvas.height:
-        return canvas
-    padded = Image.new("RGBA", (width, height), (0, 0, 0, 0))
-    padded.alpha_composite(canvas, (0, 0))
-    return padded
-
-
 def autocrop(canvas: Image.Image) -> Image.Image:
     bbox = canvas.getchannel("A").getbbox()
     if bbox is None:
@@ -235,19 +194,6 @@ def is_blank_or_black(canvas: Image.Image) -> bool:
     return max(channel.getextrema()[1] for channel in visible.split()[:3]) <= 2
 
 
-def split_main_map(canvas: Image.Image, destination_dir: Path) -> None:
-    destination_dir.mkdir(parents=True, exist_ok=True)
-    canvas = pad_for_split(canvas, MAIN_MAP_SPLIT)
-    width = canvas.width // MAIN_MAP_SPLIT
-    height = canvas.height // MAIN_MAP_SPLIT
-    tile_id = 0
-    for row in range(MAIN_MAP_SPLIT):
-        for column in range(MAIN_MAP_SPLIT):
-            chunk = canvas.crop((column * width, row * height, (column + 1) * width, (row + 1) * height))
-            write_png(chunk, destination_dir / f"{tile_id}.png", False)
-            tile_id += 1
-
-
 def write_png(canvas: Image.Image, destination: Path, skip_blank: bool = True) -> bool:
     if skip_blank and is_blank_or_black(canvas):
         return False
@@ -255,22 +201,6 @@ def write_png(canvas: Image.Image, destination: Path, skip_blank: bool = True) -
     canvas.save(destination)
     print(destination)
     return True
-
-
-def export_main_map(resource_dir: Path, output_dir: Path, mmap_tiles: TileArchive) -> None:
-    earth = read_i16_grid(resource_dir / "earth.002", MAIN_MAP_SIZE, MAIN_MAP_SIZE)
-    surface = read_i16_grid(resource_dir / "surface.002", MAIN_MAP_SIZE, MAIN_MAP_SIZE)
-    destination_dir = output_dir / "mmap-earth"
-    destination_dir.mkdir(parents=True, exist_ok=True)
-    canvas = render_fixed_commands(build_main_map_commands(earth, surface, mmap_tiles), MAIN_MAP_WIDTH, MAIN_MAP_HEIGHT)
-    tile_id = 0
-    for row in range(MAIN_MAP_SPLIT):
-        for column in range(MAIN_MAP_SPLIT):
-            left = column * MAIN_MAP_TILE_WIDTH
-            top = row * MAIN_MAP_TILE_HEIGHT
-            tile = canvas.crop((left, top, left + MAIN_MAP_TILE_WIDTH, top + MAIN_MAP_TILE_HEIGHT))
-            write_png(tile, destination_dir / f"{tile_id}.png", False)
-            tile_id += 1
 
 
 def export_scene_maps(scene_data_path: Path, output_dir: Path, smap_tiles: TileArchive) -> None:
@@ -314,10 +244,8 @@ def extract_scene_data(save_path: Path) -> bytes:
 def main() -> None:
     args = parse_args()
     resource_dir = args.game_dir / "resource"
-    mmap_tiles = TileArchive(resource_dir / "mmap1x.zip")
     smap_tiles = TileArchive(resource_dir / "smap1x.zip")
     try:
-        export_main_map(resource_dir, args.output, mmap_tiles)
         scene_data_path = args.output / ".scene_data.grp"
         scene_data_path.parent.mkdir(parents=True, exist_ok=True)
         scene_data_path.write_bytes(extract_scene_data(args.save))
@@ -327,7 +255,6 @@ def main() -> None:
             scene_data_path.unlink(missing_ok=True)
         export_battle_maps(resource_dir, args.output, smap_tiles)
     finally:
-        mmap_tiles.close()
         smap_tiles.close()
 
 

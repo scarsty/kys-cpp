@@ -112,31 +112,6 @@ void MainScenePaper::renderTexture3D(Texture* texture, const std::vector<Pointf>
     Engine::getInstance()->renderTexture(texture, nullptr, dst, src);
 }
 
-void MainScenePaper::renderGroundPatch3D(Texture* texture, float world_x0, float world_y0, float world_x1, float world_y1, float src_w, float src_h, int mesh_x, int mesh_y)
-{
-    for (int iy = 0; iy < mesh_y; iy++)
-    {
-        for (int ix = 0; ix < mesh_x; ix++)
-        {
-            float x0 = world_x0 + (world_x1 - world_x0) * ix / mesh_x;
-            float x1 = world_x0 + (world_x1 - world_x0) * (ix + 1) / mesh_x;
-            float y0 = world_y0 + (world_y1 - world_y0) * iy / mesh_y;
-            float y1 = world_y0 + (world_y1 - world_y0) * (iy + 1) / mesh_y;
-            std::vector<Pointf> world = { { x0, y0, 0 }, { x1, y0, 0 }, { x1, y1, 0 }, { x0, y1, 0 } };
-            if (!inCameraFront(world))
-            {
-                continue;
-            }
-            float u0 = src_w * ix / mesh_x;
-            float u1 = src_w * (ix + 1) / mesh_x;
-            float v0 = src_h * iy / mesh_y;
-            float v1 = src_h * (iy + 1) / mesh_y;
-            std::vector<FPoint> src = { { u0, v0 }, { u1, v0 }, { u1, v1 }, { u0, v1 } };
-            renderTexture3D(texture, world, src, ambient_color_);
-        }
-    }
-}
-
 void MainScenePaper::onEntrance()
 {
     MainScene::onEntrance();
@@ -174,62 +149,32 @@ void MainScenePaper::draw()
 
     paper_sky_.render(engine, render_center_x_ * 2, render_center_y_ * 2, camera_.pos, camera_.center);
 
-    const int earth_size = TILE_W * 480 * 2;
-    if (TextureManager::getInstance()->getTextureGroup("mmap-earth")->getTextureCount() > 0)
+    for (int ix = 0; ix < COORD_COUNT; ix++)
     {
-        for (int j = 0; j < 8; j++)
+        for (int iy = 0; iy < COORD_COUNT; iy++)
         {
-            for (int i = 0; i < 8; i++)
+            auto tex = earth_layer_.data(ix, iy).getTexture();
+            if (!tex)
             {
-                auto tex = TextureManager::getInstance()->getTexture("mmap-earth", i + j * 8);
-                if (!tex)
-                {
-                    continue;
-                }
-                tex->load();
-                auto texture = tex->getTexture();
-                if (!texture)
-                {
-                    continue;
-                }
-                float x0 = float(i * earth_size / 8);
-                float x1 = float((i + 1) * earth_size / 8);
-                float y0 = float(j * earth_size / 8);
-                float y1 = float((j + 1) * earth_size / 8);
-                constexpr int mesh_per_chunk = 16;
-                renderGroundPatch3D(texture, x0, y0, x1, y1, float(tex->w), float(tex->h), mesh_per_chunk, mesh_per_chunk);
+                continue;
             }
-        }
-    }
-    else
-    {
-        for (int ix = 0; ix < COORD_COUNT; ix++)
-        {
-            for (int iy = 0; iy < COORD_COUNT; iy++)
+            tex->load();
+            auto texture = tex->getTexture();
+            if (!texture)
             {
-                auto tex = earth_layer_.data(ix, iy).getTexture();
-                if (!tex)
-                {
-                    continue;
-                }
-                tex->load();
-                auto texture = tex->getTexture();
-                if (!texture)
-                {
-                    continue;
-                }
-                auto p00 = pos45To90(ix, iy);
-                auto p10 = pos45To90(ix + 1, iy);
-                auto p11 = pos45To90(ix + 1, iy + 1);
-                auto p01 = pos45To90(ix, iy + 1);
-                std::vector<Pointf> world = { p00, p10, p11, p01 };
-                if (!inCameraFront(world))
-                {
-                    continue;
-                }
-                std::vector<FPoint> src = { { 0, 0 }, { float(tex->w), 0 }, { float(tex->w), float(tex->h) }, { 0, float(tex->h) } };
-                renderTexture3D(texture, world, src, ambient_color_);
+                continue;
             }
+            auto p00 = pos45To90(ix, iy);
+            auto p10 = pos45To90(ix + 1, iy);
+            auto p11 = pos45To90(ix + 1, iy + 1);
+            auto p01 = pos45To90(ix, iy + 1);
+            std::vector<Pointf> world = { p00, p10, p11, p01 };
+            if (!inCameraFront(world))
+            {
+                continue;
+            }
+            std::vector<FPoint> src = { { 0, 0 }, { float(tex->w), 0 }, { float(tex->w), float(tex->h) }, { 0, float(tex->h) } };
+            renderTexture3D(texture, world, src, ambient_color_);
         }
     }
 

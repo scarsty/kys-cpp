@@ -179,16 +179,13 @@ void trans_fight_frame(std::string path0)
 
 以下脚本需要 Python 3 和 Pillow（`pip install pillow`）。它们会直接改写指定资源或输出目录，执行前应备份资源。
 
-### 大地图切片
+### 内景和战斗地面导出
 
-`cut_huge_map.py` 取代原有的 cuthug C++/OpenCV 工程。默认读取当前目录的 `map.png`，放入 `17280×8640` 的透明画布后按 8×8 顺序切片，仅输出像素并非完全相同的块；默认输出文件名为 `0.png` 到 `63.png`。
+`export_ground_maps.py` 使用 `smap1x.zip` 导出旧式的 `smap-earth` 和 `battle-earth` 兼容资源，不导出主地图。Dragon 高清方案直接使用地图网格和 `resource/smap/index.json`，不需要执行此步骤。
 
 ```shell
-python tools/cut_huge_map.py
-python tools/cut_huge_map.py map.png --output work/game-dev/resource/battle-earth
+python tools/export_ground_maps.py --game-dir game --save game/save/1.zip --output game/exported_ground_maps
 ```
-
-可通过 `--canvas-width`、`--canvas-height` 和 `--grid` 调整画布与切片网格。参看“图片资源”。
 
 ### PNG 转 WebP
 
