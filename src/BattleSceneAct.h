@@ -186,8 +186,7 @@ public:
 protected:
     struct ClassicDrawInfo
     {
-        std::string path;
-        int num = 0;
+        TextureWarpper* texture = nullptr;
         Pointf p;
         Color color{ 255, 255, 255, 255 };
         uint8_t alpha = 255;
@@ -202,6 +201,7 @@ protected:
     };
 
     void drawClassicPresentation();
+    int calRolePic(Role* r, int style, int frame) override;
     virtual void adjustClassicRoleDrawInfo(Role* role, ClassicDrawInfo& info) {}
     virtual void drawClassicExtraEffects() {}
     virtual int swordLightYOffset() const { return 0; }

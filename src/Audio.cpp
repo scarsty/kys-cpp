@@ -28,7 +28,7 @@ Audio::~Audio()
 {
     //如使用SDL_Mixer播放音频，则销毁应该在SDL_Quit之前，此处的单例设计无法保证，故暂时不处理
     /*
-    for (auto m : music_)
+    for (auto [id, m] : music_)
     {
         MIX_DestroyAudio(m);
     }
@@ -46,7 +46,6 @@ Audio::~Audio()
 
 void Audio::init()
 {
-    std::string music_path;
     std::string asound_path;
     std::string esound_path;
     auto timi_path = std::format("{}music/timidity.cfg", GameUtil::PATH());
@@ -54,17 +53,6 @@ void Audio::init()
     //SDL_setenv_unsafe("TIMIDITY_CFG", timi_path.c_str(), true);
     for (int i = 0; i < 100; i++)
     {
-        music_path = std::format("{}music/{}.mid", GameUtil::PATH(), i);
-        if (filefunc::fileExist(music_path))
-        {
-            music_.push_back(loadMusic(music_path));
-        }
-        else
-        {
-            music_path = std::format("{}music/{}.mp3", GameUtil::PATH(), i);
-            music_.push_back(loadMusic(music_path));
-        }
-
         asound_path = std::format("{}sound/atk{:02}.wav", GameUtil::PATH(), i);
         asound_.push_back(loadWav(asound_path));
 
@@ -75,19 +63,25 @@ void Audio::init()
 
 void Audio::playMusic(int num)
 {
-    if (num < 0 || num >= music_.size() || music_[num] == 0)
+    if (num < 0 || num >= 100) { return; }
+    // Opening a track can fetch a whole bundle. Cache its first use, including missing tracks.
+    auto [entry, fresh] = music_.try_emplace(num);
+    if (fresh)
     {
-        return;
+        auto path = std::format("{}music/{}.mid", GameUtil::PATH(), num);
+        if (!filefunc::fileExist(path)) { path = std::format("{}music/{}.mp3", GameUtil::PATH(), num); }
+        entry->second = loadMusic(path);
     }
+    if (!entry->second) { return; }
     saveCurrentMusicPosition();
     stopMusic();
-    playMusic(music_[num]);
+    playMusic(entry->second);
     auto it = music_positions_.find(num);
     if (it != music_positions_.end() && it->second > 0)
     {
         MIX_SetTrackPlaybackPosition(track_music_, it->second);
     }
-    current_music_ = music_[num];
+    current_music_ = entry->second;
     current_music_index_ = num;
 }
 

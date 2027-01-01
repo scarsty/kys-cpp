@@ -9,6 +9,7 @@ import sys
 
 
 BUNDLE_LIMIT = 4 * 1024 * 1024
+TILE_LIMIT = 512 * 1024
 
 
 def asset_group(relative):
@@ -16,14 +17,28 @@ def asset_group(relative):
     if not parts:
         return "core",
     if folder == "resource":
+        if len(parts) > 2 and parts[0] in ("fight", "eft"):
+            return folder, parts[0], parts[1]  # Keep one actor or effect with its frame tables.
+        if len(parts) > 2 and parts[1] == "stances":
+            return folder, parts[0], parts[1]
         return folder, parts[0] if len(parts) > 1 else relative.stem
     if folder == "save":
         stem = relative.stem.lower()
         slot = stem.removeprefix("s").removeprefix("d")
         return folder, slot if slot.isdecimal() else "base"
+    if folder == "music" and relative.suffix.lower() == ".mp3":
+        return folder, relative.name
     if folder == "font":
         return folder, relative.name
     return folder,
+
+
+def file_order(entry):
+    relative = entry[1]
+    # A map usually needs neighbouring IDs. Avoid scattering 1, 2, 3 across
+    # different downloads when a bank contains thousands of loose files.
+    number = relative.stem.split("_", 1)[0]
+    return int(number) if number.isdecimal() else -1, relative.as_posix()
 
 
 def write_bundle(target, category, files):
@@ -50,15 +65,28 @@ def package(source, target):
     for path in sorted(source.rglob("*")):
         if path.is_file():
             relative = path.relative_to(source)
+            # A playable desktop install may already contain personal saves
+            # or the scratch DB. Only slot zero belongs in a web release.
+            if relative.parts[0].lower() == "save" and relative.as_posix().lower() not in {
+                "save/0.zip", "save/0.db", "save/allsin.grp", "save/alldef.grp",
+            }:
+                continue
             groups[asset_group(relative)].append((path, relative))
 
     bundles = []
     for group, files in sorted(groups.items()):
+        # A scene touches a handful of IDs spread across large banks. Keep
+        # those downloads small, while reading an animation strip together.
+        limit = BUNDLE_LIMIT
+        if group[0] == "resource" and group[1] in ("smap", "mmap", "battle", "head", "item", "title"):
+            limit = TILE_LIMIT
+        if group[0] == "resource":
+            files.sort(key=file_order)
         chunk = []
         chunk_size = 0
         for path, relative in files:
             size = path.stat().st_size
-            if chunk and chunk_size + size > BUNDLE_LIMIT:
+            if chunk and chunk_size + size > limit:
                 bundles.append(write_bundle(target, group[0], chunk))
                 chunk, chunk_size = [], 0
             chunk.append((path, relative))

@@ -29,7 +29,6 @@ public:
     int calCoolDown(int act_type, int operation_type, Role* r);
 
     void defaultMagicEffect(AttackEffect& ae, Role* r);
-    virtual int calRolePic(Role* r, int style, int frame) override;
 
 protected:
     void adjustClassicRoleDrawInfo(Role* role, ClassicDrawInfo& info) override;

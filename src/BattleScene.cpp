@@ -220,7 +220,8 @@ void BattleScene::drawPaperPresentation()
 
     Pointf focus = paper_camera_follow_role_ ? paperTileCenter(paper_camera_follow_role_->X(), paper_camera_follow_role_->Y()) : paperTileCenter(select_x_, select_y_);
     paper_camera_.center = focus;
-    paper_camera_.pos = focus + Pointf{ std::cos(paper_camera_angle_) * paper_camera_distance_, std::sin(paper_camera_angle_) * paper_camera_distance_, paper_camera_height_ };
+    paper_camera_.pos = focus + paperCameraScale() * Pointf{ std::cos(paper_camera_angle_) * paper_camera_distance_,
+        std::sin(paper_camera_angle_) * paper_camera_distance_, paper_camera_height_ };
     paper_camera_.setFov(PaperSky::CameraFov);
     paper_camera_.setViewport(float(render_center_x_ * 2), float(render_center_y_ * 2));
 
@@ -291,8 +292,7 @@ void BattleScene::drawPaperPresentation()
         {
             visible_face = forward >= 0 ? Towards_LeftUp : Towards_LeftDown;
         }
-        sprite.tex = TextureManager::getInstance()->getTexture(
-            std::format("fight/fight{:03}", role->HeadID), cal_paper_role_pic(role, visible_face));
+        sprite.tex = fighterTexture(role, cal_paper_role_pic(role, visible_face), visible_face);
         sprite.anchor = position;
         sprite.alpha = role->HP <= 0 ? dead_alpha_ : 255;
         if (battle_cursor_->isRunning() && acting_role_ && !acting_role_->isAuto())
@@ -463,7 +463,7 @@ void BattleScene::draw()
     bool need_change_earth_color_ = battle_cursor_->isRunning() && !acting_role_->isAuto();
 
     //一整块地面
-    auto earth_texture = Engine::getInstance()->getTexture("earth");
+    auto earth_texture = classic_ground_;
     if (earth_texture)
     {
         Color c = { 255, 255, 255, 255 };
@@ -540,7 +540,8 @@ void BattleScene::draw()
                 }
                 if (need_draw && num > 0)
                 {
-                    TextureManager::getInstance()->renderTexture("smap", num, p.x, p.y, { color });
+                    auto textures = TextureManager::getInstance();
+                    textures->renderTexture(textures->getBattleTile(num), p.x, p.y, { color });
                 }
             }
         }
@@ -560,14 +561,14 @@ void BattleScene::draw()
                 if (num > 0)
                 {
                     std::vector<float> brightness = Scene::isWallTile(num) ? std::vector<float>{} : std::vector<float>{ 0.5f, 0, 0, 0 };
-                    TextureManager::getInstance()->renderTexture("smap", num, p.x, p.y,
+                    auto textures = TextureManager::getInstance();
+                    textures->renderTexture(textures->getBattleTile(num), p.x, p.y,
                         { { 255, 255, 255, 255 }, 255, 1, 1, 0, 0, {}, brightness });
                 }
                 auto r = role_layer_.data(ix, iy);
                 if (r)
                 {
                     auto offset = block_role_offsets_.find(r);
-                    std::string path = std::format("fight/fight{:03}", r->HeadID);
                     Color color = { 255, 255, 255, 255 };
                     uint8_t alpha = 255;
                     if (battle_cursor_->isRunning() && !acting_role_->isAuto())
@@ -589,7 +590,7 @@ void BattleScene::draw()
                         p.y += offset->second.y;
                     }
                     std::vector<float> brightness = alpha == 255 ? std::vector<float>{ 0.5f, 0, 0, 0 } : std::vector<float>{};
-                    TextureManager::getInstance()->renderTexture(path, pic, p.x, p.y,
+                    TextureManager::getInstance()->renderTexture(fighterTexture(r, pic, r->FaceTowards), p.x, p.y,
                         { color, alpha, 1, 1, 0, 0, {}, brightness });
                     renderExtraRoleInfo(r, p.x, p.y);
                 }
@@ -1018,13 +1019,46 @@ void BattleScene::readFightFrame(Role* r)
         r->FightFrame[i] = 0;
     }
     std::string text_group = std::format("fight/fight{:03}", r->HeadID);
-    std::string frame_txt = TextureManager::getInstance()->getTextureGroup(text_group)->getFileContent("fightframe.txt");
+    auto group = TextureManager::getInstance()->getTextureGroup(text_group);
+    std::string frame_txt = group->getFileContent("fightframe.txt");
     std::vector<int> frames;
     strfunc::findNumbers(frame_txt, &frames);
     for (int i = 0; i < frames.size() / 2; i++)
     {
-        r->FightFrame[frames[i * 2]] = frames[i * 2 + 1];
+        int style = frames[i * 2];
+        if (style >= 0 && style < 5) { r->FightFrame[style] = (std::max)(0, frames[i * 2 + 1]); }
     }
+    if (frames.empty())
+    {
+        auto bytes = group->getFileContent("fightframe.ka");
+        if (bytes.size() == 10)
+        {
+            for (int i = 0; i < 5; ++i)
+            {
+                r->FightFrame[i] = uint8_t(bytes[2 * i]) | (uint8_t(bytes[2 * i + 1]) << 8);
+            }
+        }
+    }
+}
+
+TextureWarpper* BattleScene::fighterTexture(Role* role, int frame, int face)
+{
+    auto textures = TextureManager::getInstance();
+    auto fighter = textures->getTexture(std::format("fight/fight{:03}", role->HeadID), frame);
+    if (fighter)
+    {
+        fighter->load();
+        if (fighter->getTexture()) { return fighter; }
+    }
+    // Non-combat NPCs may only have the four directional standing sprites.
+    int first = GameUtil::getInstance()->getInt("constant", "begin_battle_role_pic", 2553);
+    int stance = first + role->HeadID * 4 + face;
+    if (auto pose = textures->getTexture("battle/stances", stance))
+    {
+        pose->load();
+        if (pose->getTexture()) { return pose; }
+    }
+    return textures->getTexture("smap", stance);
 }
 
 void BattleScene::sortRoles()
@@ -1078,7 +1112,7 @@ int BattleScene::calMoveStep(Role* r)
 
 int BattleScene::calRolePic(Role* r, int style, int frame)
 {
-    if (r->FightFrame[style] <= 0)
+    if (style < 0 || style >= 5 || r->FightFrame[style] <= 0)
     {
         style = -1;
     }
@@ -2152,7 +2186,7 @@ bool BattleScene::actionAnimation(Role* r, int style, int effect_id, int shake /
         //自动的情況下面向一个敌人，否则看着很奇怪
         setFaceTowardsNearest(r, true);
     }
-    if (expedition33_ && (style < 0 || style >= 5 || r->FightFrame[style] <= 0))
+    if (style < 0 || style >= 5 || (expedition33_ && r->FightFrame[style] <= 0))
     {
         for (int i = 0; i < 5; i++)
         {
@@ -2163,7 +2197,7 @@ bool BattleScene::actionAnimation(Role* r, int style, int effect_id, int shake /
             }
         }
     }
-    auto frame_count = r->FightFrame[style];
+    auto frame_count = style >= 0 && style < 5 ? r->FightFrame[style] : 0;
     r->ActType = style;
     //Audio::getInstance()->playASound(style);
 
@@ -3525,7 +3559,12 @@ void BattleScene::sendAction(Role* r)
 
 void BattleScene::makeEarthTexture()
 {
+    // A 64x64 map at 4x needs a 9216x4608 target, above many GPUs' limits.
+    classic_ground_ = nullptr;
+    if (TILE_W >= 4 * TILE_W_0) { return; }
     Engine::getInstance()->createRenderedTexture("earth", COORD_COUNT * TILE_W * 2, COORD_COUNT * TILE_H * 2);
+    classic_ground_ = Engine::getInstance()->getTexture("earth");
+    if (!classic_ground_) { return; }
     Engine::getInstance()->setRenderTarget("earth");
     Engine::getInstance()->fillColor({ 0, 0, 0, 255 }, 0, 0, COORD_COUNT * TILE_W * 2, COORD_COUNT * TILE_H * 2);
 
@@ -3545,7 +3584,8 @@ void BattleScene::makeEarthTexture()
                 //无高度地面
                 if (num > 0)
                 {
-                    TextureManager::getInstance()->renderTexture("smap", num, p.x, p.y);
+                    auto textures = TextureManager::getInstance();
+                    textures->renderTexture(textures->getBattleTile(num), p.x, p.y);
                 }
             }
         }

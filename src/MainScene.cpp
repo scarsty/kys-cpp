@@ -122,7 +122,8 @@ void MainScene::draw()
     Engine::getInstance()->fillColor({ 0, 0, 0, 255 }, 0, 0, -1, -1);
 
     //新的画地面方法
-    if (TextureManager::getInstance()->getTextureGroup("mmap-earth")->getTextureCount() > 0)
+    bool baked_ground = TextureManager::getInstance()->getTextureGroupCount("mmap-earth") > 0;
+    if (baked_ground)
     {
         const int earth_size = TILE_W * 480 * 2;
         auto pe = getWalkingPositionOnRender(0, 0);
@@ -171,12 +172,17 @@ void MainScene::draw()
             if (!isOutLine(ix, iy))
             {
                 //共分3层，地面，表面，建筑，主角包括在建筑中
-                if (TextureManager::getInstance()->getTextureGroup("mmap-earth")->getTextureCount() == 0)
+                if (!baked_ground)
                 {
                     //调试模式下不画出地面，图的数量太多占用CPU很大--取消
                     if (earth_layer_.data(ix, iy).getTexture())
                     {
                         TextureManager::getInstance()->renderTexture(earth_layer_.data(ix, iy).getTexture(), p.x, p.y, { ambient_color });
+                    }
+                    else if (TILE_W == 4 * TILE_W_0)
+                    {
+                        // MMAP zero is the open water base, unlike a blank wall.
+                        TextureManager::getInstance()->renderTexture("mmap", 0, p.x, p.y, { ambient_color });
                     }
                     if (surface_layer_.data(ix, iy).getTexture())
                     {
@@ -189,6 +195,7 @@ void MainScene::draw()
                     //次要排序依据是y坐标
                     //直接设置z轴
                     auto tex = building_layer_.data(ix, iy).getTexture();
+                    tex->load();
                     auto w = tex->w;
                     auto h = tex->h;
                     auto dy = tex->dy;
