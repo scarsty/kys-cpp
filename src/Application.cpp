@@ -68,6 +68,7 @@ int Application::run(bool showcase)
     int render_width = (std::max)(1, game->getInt("game", "render_width", UI_WIDTH));
     int render_height = (std::max)(1, game->getInt("game", "render_height", UI_HEIGHT));
     engine->createAssistTexture("scene", render_width, render_height);
+    engine->resizeRenderTexturesToWindow();
 
     config();
 
