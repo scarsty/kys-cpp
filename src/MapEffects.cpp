@@ -182,7 +182,8 @@ struct View
             throw fx::Error(fx::ErrorCode::RenderFailed, SDL_GetError());
         }
         target.output = { 0, 0, float(w), float(h) };
-        const int density = (w <= width * 2 && h <= height * 2) || scroll.reduceTerrainDensity() ? 2 : 4;
+        const int density = scroll.reduceTerrainDensity() ? 2
+            : fx::terrainDensity({ w, h }, { width, height }, target.maxTextureSide());
         art.setDensity(density);
         art.trim();
         bank.load(art, kind, directory);
